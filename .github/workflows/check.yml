@@ -1,0 +1,67 @@
+# Every push and pull request: every tracked XML file parses (a broken one fails a full ROM build only
+# at systemfeatures-gen-tool, about two minutes in), and the host tests in tests/ pass. The boot_control
+# test builds libgk3core from the gk3boot commit pinned in prebuilt-gk3boot/gk3boot.lock.
+name: check
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Host packages
+        run: |
+          sudo apt-get update -q
+          # libclang-rt-18-dev (ASan/UBSan runtime) is only a Recommends of clang-18.
+          sudo apt-get install -y -q --no-install-recommends \
+            clang libclang-rt-18-dev libssl-dev pkg-config mksh ksh
+
+      - name: XML
+        run: |
+          git ls-files -z '*.xml' | python3 -c '
+          import sys, xml.etree.ElementTree as ET
+          bad = 0
+          for p in sys.stdin.read().split("\0"):
+              if not p:
+                  continue
+              try:
+                  ET.parse(p)
+              except ET.ParseError as e:
+                  print(f"::error file={p}::{e}")
+                  bad += 1
+          sys.exit(1 if bad else 0)'
+
+      - name: gk3boot at the pinned commit
+        run: |
+          c=$(sed -n 's/^commit=//p' prebuilt-gk3boot/gk3boot.lock)
+          [[ $c =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit in gk3boot.lock"; exit 1; }
+          git init -q "$RUNNER_TEMP/gk3boot"
+          git -C "$RUNNER_TEMP/gk3boot" fetch -q --depth 1 https://github.com/gaokun3-dev/gk3boot.git "$c"
+          git -C "$RUNNER_TEMP/gk3boot" checkout -q FETCH_HEAD
+
+      - name: boot_control
+        run: GK3BOOT="$RUNNER_TEMP/gk3boot" GK3_TEST_OUT="$RUNNER_TEMP/tests" bash tests/boot_control/run.sh
+
+      - name: postinstall
+        run: GK3_TEST_OUT="$RUNNER_TEMP/tests" bash tests/postinstall/run.sh
+
+      - name: fingerprint
+        run: |
+          bash tests/fingerprint/test-offline.sh
+          bash tests/fingerprint/test-transport.sh
