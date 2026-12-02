@@ -1,0 +1,39 @@
+# 以下四个目录过去存放专有文件，现在由vendor仓库vendor/huawei/gaokun3提供
+# （清单见proprietary-files.txt）。目录中只保留记录各文件来源的README.md；
+# 其余内容继续忽略，以免旧的本地副本被误提交。
+/firmware/**
+!/firmware/README.md
+/hexagonrpcd-root/**
+!/hexagonrpcd-root/README.md
+/effects/prebuilt/**
+!/effects/prebuilt/README.md
+/micarray/prebuilt/**
+!/micarray/prebuilt/README.md
+
+# 开发机的adb公钥（PRODUCT_ADB_KEYS），只有开发构建使用。个人密钥，不入版本库。
+/adb_keys
+
+# 内核与DTB（vmlinuz.efi、dtb/），由gaokun-android的scripts/kernel-prepare.sh准备的内核树编译后放入，
+# 见prebuilt-boot/README.md。
+/prebuilt-boot/**
+!/prebuilt-boot/README.md
+
+# 统一启动入口gk3boot.efi与执行端fastboot.img（gk3boot仓库的release），只放行README.md与钉住版本的
+# gk3boot.lock；由gaokun-android的scripts/fetch-gk3boot.py下载。
+/prebuilt-gk3boot/**
+!/prebuilt-gk3boot/README.md
+!/prebuilt-gk3boot/gk3boot.lock
+
+# 麦克风降噪服务所需的高通文件（QNN运行库、头文件、CDSP外壳），由gaokun-android的
+# scripts/fetch-denoise-blobs.py获取，见denoise/prebuilt/README.md。
+/denoise/prebuilt/**
+!/denoise/prebuilt/README.md
+
+# 人脸HAL的模型（由InsightFace与Silent-Face的权重转换而来），随构建用的预置文件提供，
+# 见face/prebuilt/README.md。
+/face/prebuilt/**
+!/face/prebuilt/README.md
+
+__pycache__/
+.DS_Store
+._*

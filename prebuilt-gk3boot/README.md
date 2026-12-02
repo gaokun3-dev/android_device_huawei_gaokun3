@@ -15,23 +15,24 @@ commit         该版本构建所用的提交，来自release，用于核对（�
 - **可选打包机制**：[`device.mk`](../device.mk)通过`wildcard`检查本目录。当`gk3boot.efi`与`version`同时存在时，安装至`/vendor/boot/gk3boot/{gk3boot.efi,version}`；若`fastboot.img`一并存在，则同步安装至`/vendor/boot/gk3boot/fastboot.img`。文件缺失时不影响ROM编译；文件存在但`version`与`gk3boot.lock`不一致时停止构建。
 - **版本号约束（`version`）**：
   - ESP上的部署目录命名为`EFI/gk3boot/<version>/`，`boot_control` HAL与OTA `postinstall`均依据`version`判断ESP上的启动入口是否已更新（只比较是否相同）。
-  - `version`内容必须与`gk3boot.efi`内部嵌入的版本串（`gk3boot-<version>`）完全一致，`scripts/sync-device-tree.sh`会在同步时提取二进制字符串进行比对。
+  - `version`内容必须与`gk3boot.efi`内部嵌入的版本串（`gk3boot-<version>`）完全一致，gaokun-android的`scripts/prepare-tree.sh`在准备源码树时提取二进制中的字符串进行比对。
   - `fastboot.img`与`gk3boot.efi`共用同一个`version`，同步部署至同一`EFI/gk3boot/<version>/`目录并随版本轮换或回收。gk3boot的每个发布版本都有自己的版本号，旧版本能正常保留至上一版回退槽（`gk3prev`）。
 
 ## 二、获取与更新
 
 ```sh
-python3 scripts/fetch-gk3boot.py           # 按gk3boot.lock下载并校验，写入version
-python3 scripts/fetch-gk3boot.py --check   # 只核对本目录现有的文件
+python3 <gaokun-android>/scripts/fetch-gk3boot.py <本目录>           # 按gk3boot.lock下载并校验，写入version
+python3 <gaokun-android>/scripts/fetch-gk3boot.py --check <本目录>   # 只核对本目录现有的文件
 ```
 
-脚本还核对`gk3boot.lock`的`commit`与[`manifests/local_manifest_gaokun3.xml`](../../../../manifests/local_manifest_gaokun3.xml)中`bootable/gk3boot`的`revision`、release中的`commit`三者相同：ROM中的`libgk3core`由该检出按源码编译，须与`gk3boot.efi`出自同一提交。
+脚本还核对`gk3boot.lock`的`commit`与[`manifests/local_manifest_gaokun3.xml`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/manifests/local_manifest_gaokun3.xml)中`bootable/gk3boot`的`revision`、release中的`commit`三者相同：ROM中的`libgk3core`由该检出按源码编译，须与`gk3boot.efi`出自同一提交。
 
 更新到gk3boot的新版本时：
 
 1. 在gk3boot仓库推送tag `vX.Y.Z`，等待CI发布release（附带`commit`与`SHA256SUMS`）；
-2. 将`gk3boot.lock`的`version`、`commit`（该tag所指的提交）与两个sha256改为新版本的值，并把local manifest中`bootable/gk3boot`的`revision`改为同一提交；
-3. 运行`python3 scripts/fetch-gk3boot.py`；构建机上在`~/crdroid`中更新local manifest后运行`repo sync bootable/gk3boot`。
+2. 在本仓库中将`gk3boot.lock`的`version`、`commit`（该tag所指的提交）与两个sha256改为新版本的值；
+3. 在gaokun-android中把local manifest里`bootable/gk3boot`的`revision`改为同一提交，并把`device/huawei/gaokun3`的`revision`改为包含新`gk3boot.lock`的本仓库提交；
+4. 在构建机的源码树中更新local manifest并`repo sync`，再运行`scripts/prepare-tree.sh`。
 
 安装器以submodule `installer/backend/third_party/gk3boot`引用gk3boot仓库，与这里分开更新。
 

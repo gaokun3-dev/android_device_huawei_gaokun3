@@ -2,7 +2,7 @@
 
 本机没有任何直接挂在AP侧总线的传感器芯片驱动：加速度计、陀螺仪、环境光、霍尔与铰链角全部连接在SLPI DSP上。AP通过FastRPC向DSP提供只读文件服务（`hexagonrpcd`），DSP启动SSC后通过QRTR上的QMI服务400向AP上报传感器读数。
 
-完整协议规格见[`docs/dev/sensors-ssc-protocol.md`](../../../../docs/dev/sensors-ssc-protocol.md)。
+完整协议规格见[`docs/dev/sensors-ssc-protocol.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/sensors-ssc-protocol.md)。
 
 ## 一、为何自研客户端
 

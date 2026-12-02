@@ -1,6 +1,6 @@
 # gaokun3传感器HAL（`android.hardware.sensors` AIDL）
 
-本模块通过[`libgaokun3ssc`](../ssc/README.md)订阅SLPI DSP上的加速度计、陀螺仪与环境光传感器数据，向Android `SensorService`提供标准AIDL传感器接口。底层协议规格见[`docs/dev/sensors-ssc-protocol.md`](../../../../docs/dev/sensors-ssc-protocol.md)。
+本模块通过[`libgaokun3ssc`](../ssc/README.md)订阅SLPI DSP上的加速度计、陀螺仪与环境光传感器数据，向Android `SensorService`提供标准AIDL传感器接口。底层协议规格见[`docs/dev/sensors-ssc-protocol.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/sensors-ssc-protocol.md)。
 
 ```
 SLPI DSP → QMI/QRTR → libgaokun3ssc → SscHub → android.hardware.sensors-service.gaokun3 → SensorService

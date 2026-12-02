@@ -4,7 +4,7 @@
 接触检测、枚举、删除、取消和用户切换，最多5根手指。取图经内核的fpcmd驱动和厂商TA，
 解码、匹配和模板存储都在HAL里。FocalTech FTE7001和Goodix GDIX5125共用一个镜像，
 型号在运行时判断。构建、部署和实机检查的经过见
-[实机记录](../../../../docs/dev/crdroid-fingerprint-machine-check-2026-11-01.md)。
+[实机记录](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/crdroid-fingerprint-machine-check-2026-11-01.md)。
 
 ## 能力边界
 
@@ -18,7 +18,7 @@
 - 本机的KeyMint和Gatekeeper都是软件实现（`device.mk`），PIN的校验和Keystore密钥本来就在普通世界，
   取得root或内核权限即可获取。HAL在用户态签发令牌，不会让密钥的保护比PIN更弱。
 - 同一机型装FocalTech传感器的机器，在Windows上由用户态的WinBio引擎适配器匹配
-  （[设计文档](../../../../docs/dev/fingerprint-driver-design.md)第1节），Windows Hello照常可用于登录以外的验证。
+  （[设计文档](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/fingerprint-driver-design.md)第1节），Windows Hello照常可用于登录以外的验证。
 
 指纹本身的局限如实说明：匹配器的误识率只有一个人的数据作为依据（见“匹配”一节），不足以估计CDD要求的
 1/50000量级；没有防伪（假指纹）检测；模板库没有TEE保护，有root权限即可读写。
@@ -140,13 +140,12 @@ TA SHA256：`b081543c7b6ae4360969007836747601e8c48ec48a8335a5479e45ec0e34355a`�
 模板SHA256：`273537378e759cc19b829c6c5a3b5226da603b55f96be6bcdf9a2e66c6c26725`。
 含有TA的原交接ZIP同样不入库。
 
-这两份随vendor仓库同步到构建机：`scripts/sync-device-tree.sh`第3步核对构建机上的vendor仓库在local manifest钉住的提交上，
-第3a步从构建机上`prebuilt-boot/vmlinuz.efi`嵌入的配置确认`CONFIG_GAOKUN3_FPCMD=y`。在已经具备完整crDroid编译环境的构建机上：
+这两份随vendor仓库同步：gaokun-android的`scripts/prepare-tree.sh`核对源码树中的vendor仓库在local manifest钉住的提交上，
+内核已放入`prebuilt-boot/`时还从`vmlinuz.efi`嵌入的配置确认`CONFIG_GAOKUN3_FPCMD=y`。在已经具备完整crDroid编译环境的构建机上：
 
 ```sh
-# 从本仓同步（脚本只连接指定构建机，不访问平板）：
-bash scripts/sync-device-tree.sh BUILD_HOST
-# 进入构建机的 crDroid 源码目录：
+# 在crDroid源码目录中，repo sync之后：
+bash <gaokun-android>/scripts/prepare-tree.sh .
 source build/envsetup.sh
 lunch lineage_gaokun3-cp2a-userdebug
 m android.hardware.biometrics.fingerprint-service.gaokun3 selinux_policy
@@ -154,7 +153,7 @@ m android.hardware.biometrics.fingerprint-service.gaokun3 selinux_policy
 ```
 
 TA或Goodix模板缺失、哈希不符时，fingerprint.mk直接报错。内核不带驱动时Android构建本身不会失败，
-由上面的同步检查和`scripts/release.sh`对`boot.img`的检查拦下。
+由上面的准备脚本和`scripts/release.sh`对`boot.img`的检查拦下。
 新增节点标签和ueventd权限为system:system 0600；SELinux仅允许指纹HAL访问。
 GPIO chip固定核对`f100000.pinctrl`/230 lines，使用line 185，输出加上拉，
 读回确认高10ms→低后等待400ms，并在TA使用期间持有GPIO。成功shutdown后
@@ -227,7 +226,10 @@ TEE MAC、独立模板加密或防回滚；SHA256不能防止有写权限者篡�
 ## 验证
 
 ```sh
-bash scripts/fingerprint/test-offline.sh
+bash tests/fingerprint/test-offline.sh
+bash tests/fingerprint/test-transport.sh
+# 在gaokun-android中，核对HAL与AIDL接口、TA哈希等（需要scripts/clone-refs.sh取得的refs/a17）：
+GK3_DT=<本仓库> python3 scripts/fingerprint/test-integration.py
 ```
 
 `test-offline.sh`用Clang `-Wall -Wextra -Werror`编译core和matcher的测试，并在

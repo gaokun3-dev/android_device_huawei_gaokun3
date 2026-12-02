@@ -1,2 +1,4 @@
 # 第三方APK不入库（放置与启用方式见Android.mk）。
 *.apk
+# fetch-fcitx5.py下载时的临时文件（下载被强制中断时可能残留）。
+.fcitx5-*

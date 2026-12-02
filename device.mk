@@ -631,7 +631,7 @@ ifneq ($(and $(wildcard $(GAOKUN3_GK3BOOT_EFI)),$(wildcard $(GAOKUN3_GK3BOOT_VER
 # 本目录里的产物须是gk3boot.lock钉住的版本：与bootable/gk3boot编出的libgk3core出自同一提交。
 GAOKUN3_GK3BOOT_LOCK_VER := $(shell sed -n 's/^version=//p' $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.lock)
 ifneq ($(shell head -n 1 $(GAOKUN3_GK3BOOT_VER)),$(GAOKUN3_GK3BOOT_LOCK_VER))
-$(error $(GAOKUN3_GK3BOOT_VER) is not $(GAOKUN3_GK3BOOT_LOCK_VER) from prebuilt-gk3boot/gk3boot.lock: run scripts/fetch-gk3boot.py)
+$(error $(GAOKUN3_GK3BOOT_VER) is not $(GAOKUN3_GK3BOOT_LOCK_VER) from prebuilt-gk3boot/gk3boot.lock: run gaokun-android's scripts/prepare-tree.sh)
 endif
 # recovery放在boot里（BoardConfig.mk的BOARD_USES_RECOVERY_AS_BOOT）：认不得这种结构的gk3boot.efi不会加
 # androidboot.force_normal_boot=1，经它的每次正常启动都会进入recovery。二进制里没有这个参数名就停止构建。

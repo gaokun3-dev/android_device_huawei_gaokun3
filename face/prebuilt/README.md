@@ -15,7 +15,7 @@
 - **一个都没有**：不编入人脸HAL与人脸特性，镜像照常构建，设置中不出现人脸解锁。
 - **只有一部分，或哈希不符**：构建报错终止。
 
-模型随构建用的预置文件提供；[`scripts/sync-device-tree.sh`](../../../../../scripts/sync-device-tree.sh)在同步设备树前核对本目录（如需在无模型时构建，可设置`GK3_ALLOW_NO_FACE=1`）。
+模型随构建用的预置文件提供，需放入crDroid源码树中的本目录；gaokun-android的[`scripts/prepare-tree.sh`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/scripts/prepare-tree.sh)在准备源码树时按`face.mk`核对本目录，模型缺失或不符时停止（如需在无模型时构建，可设置`GK3_ALLOW_NO_FACE=1`）。
 
 ## 一、不纳入版本控制的原因
 

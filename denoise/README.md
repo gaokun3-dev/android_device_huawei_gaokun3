@@ -11,8 +11,8 @@
 | 路径 | 说明 |
 |---|---|
 | `service/` | 降噪服务源码（Apache-2.0）：含信号处理引擎（CPU侧执行STFT分析、特征提取、ERB掩码、深度滤波与ISTFT合成，神经网络推理交由QNN执行）、套接字服务端与`socid_override.c` |
-| [`model/`](model/README.md) | 预编译QNN上下文二进制模型的说明与许可文本；模型本身在vendor仓库（[`docs/dev/vendor-repo.md`](../../../../docs/dev/vendor-repo.md)），导出与验证流程见[`model/README.md`](model/README.md) |
-| [`prebuilt/`](prebuilt/README.md) | 构建前由[`scripts/fetch-denoise-blobs.py`](../../../../scripts/fetch-denoise-blobs.py)拉取的外部组件（不纳入版本控制）：QNN运行时库与头文件、CDSP unsigned PD外壳、DSP侧C++运行库及FastRPC用户态源码 |
+| [`model/`](model/README.md) | 预编译QNN上下文二进制模型的说明与许可文本；模型本身在vendor仓库（[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)），导出与验证流程见[`model/README.md`](model/README.md) |
+| [`prebuilt/`](prebuilt/README.md) | 构建前由[`scripts/fetch-denoise-blobs.py`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/scripts/fetch-denoise-blobs.py)拉取的外部组件（不纳入版本控制）：QNN运行时库与头文件、CDSP unsigned PD外壳、DSP侧C++运行库及FastRPC用户态源码 |
 | `Android.bp` | 编译`gk3denoised`可执行文件及由FastRPC源码构建的私有`libcdsprpc`（安装于`/vendor/lib64/gk3denoise/`） |
 | `gk3denoise.rc` | `init`服务定义`vendor.gk3denoise`（运行用户`system`，套接字权限`0660 system:audio`） |
 | `../sepolicy/gk3denoise.te` | `gk3denoise`独立SELinux域及音频HAL连接权限规则 |

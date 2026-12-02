@@ -2,7 +2,7 @@
 # OTA postinstall（device/huawei/gaokun3/bin/gaokun3-ota-postinstall.sh）的离线测试：选直连条目（OTA-9 + S9 的排除规则）
 # 与统一启动入口一节（gk3_deploy）；T 组：双系统的 loader.conf timeout（U13）。
 #
-#   bash device/huawei/gaokun3/tests/postinstall/run.sh
+#   bash tests/postinstall/run.sh
 #
 # 做法（harness.sh）：脚本原样拷出来，只把 /dev/block/by-name/、/mnt/gaokun3_ota_esp、/mnt/gaokun3_esp_probe 换成测试目录；
 # mount / umount / getprop / df / stat / sync / toybox 用桩（mount 不真挂，ESP 就是个目录），解包器换成写死内容的桩。
@@ -286,7 +286,7 @@ if [ -x "$D" ] && [ -d "$P/p2-esp" ] && [ -d "$P/f1-esp" ]; then
     OUT=$(GK3T_PROPS="$T/props" "$D" run 2>/dev/null)
     chk "再开一次：HAL 判'已是想要的样子'、只读挂、零写入、error 空" 'echo "$OUT" | grep -q "^mounts: ro=1 rw=0$" && echo "$OUT" | grep -q "^bootentry.error=$"'
 else
-    echo "════════ 交叉：跳过（先运行 device/huawei/gaokun3/tests/boot_control/run.sh 编出 HAL 的主机测试程序）"
+    echo "════════ 交叉：跳过（先运行 tests/boot_control/run.sh 编出 HAL 的主机测试程序）"
 fi
 echo "══ postinstall：通过 ${PASS}，失败 ${FAIL}"
 [ "$FAIL" = 0 ]

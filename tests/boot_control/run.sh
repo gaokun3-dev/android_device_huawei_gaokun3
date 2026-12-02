@@ -1,10 +1,10 @@
 #!/bin/bash
 # boot_control HAL 开机完成线程（device/huawei/gaokun3/boot_control/Gk3Boot.cpp）的主机场景测试。
 #
-#   bash device/huawei/gaokun3/tests/boot_control/run.sh
+#   bash tests/boot_control/run.sh
 #
-# libgk3core的源码：ROM树中为bootable/gk3boot，gaokun-android中为安装器的submodule
-# installer/backend/third_party/gk3boot（先git submodule update --init），也可用GK3BOOT=<目录>指定。
+# libgk3core的源码：在crDroid源码树中为bootable/gk3boot；单独检出本仓库时用GK3BOOT=<gk3boot仓库>指定，
+# 版本与prebuilt-gk3boot/gk3boot.lock的commit相同。
 # 产物放在${GK3_TEST_OUT:-${TMPDIR:-/tmp}/gaokun3-tests}/boot_control，postinstall测试的交叉一节会用到。
 #
 # 做法：把 Gk3Boot.cpp 原样编成主机程序 —— 只把三个设备路径（/vendor/boot/gk3boot/、
@@ -27,12 +27,11 @@ H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DT=$(cd "$H/../.." && pwd)                                    # device/huawei/gaokun3
 G=${GK3BOOT:-}
 if [ -z "$G" ]; then
-    for c in "$DT/../../../bootable/gk3boot" "$DT/../../../installer/backend/third_party/gk3boot"; do
-        [ -f "$c/core/include/gk3core.h" ] && { G=$(cd "$c" && pwd); break; }
-    done
+    c=$DT/../../../bootable/gk3boot
+    [ -f "$c/core/include/gk3core.h" ] && G=$(cd "$c" && pwd)
 fi
 [ -n "$G" ] && [ -f "$G/core/include/gk3core.h" ] ||
-    { echo "未找到gk3boot的源码（core/include/gk3core.h）：在gaokun-android中运行git submodule update --init，或设置GK3BOOT"; exit 2; }
+    { echo "未找到gk3boot的源码（core/include/gk3core.h）：用GK3BOOT=<gk3boot仓库>指定，版本见prebuilt-gk3boot/gk3boot.lock"; exit 2; }
 B=${GK3_TEST_OUT:-${TMPDIR:-/tmp}/gaokun3-tests}/boot_control; T=$B/t; D=$B/driver
 rm -rf "$B"; mkdir -p "$B/src"
 BC=$DT/boot_control

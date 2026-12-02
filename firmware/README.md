@@ -1,6 +1,6 @@
 # 专有固件来源（`device/huawei/gaokun3/firmware/`）
 
-本目录只保留本说明。下列固件由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装（在crDroid源码树中位于`vendor/huawei/gaokun3`，清单与SHA-1校验值见[`../proprietary-files.txt`](../proprietary-files.txt)），构建前无需手动放置。本文记录各文件的原始来源；更新或新增文件的步骤见[`docs/dev/vendor-repo.md`](../../../../docs/dev/vendor-repo.md)。硬件固件路径总表见[`docs/dev/hardware.md`](../../../../docs/dev/hardware.md)。
+本目录只保留本说明。下列固件由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装（在crDroid源码树中位于`vendor/huawei/gaokun3`，清单与SHA-1校验值见[`../proprietary-files.txt`](../proprietary-files.txt)），构建前无需手动放置。本文记录各文件的原始来源；更新或新增文件的步骤见[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)。硬件固件路径总表见[`docs/dev/hardware.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/hardware.md)。
 
 ## 一、从运行本项目系统的设备提取
 
@@ -19,10 +19,10 @@
 | `qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn` | Iris / Venus硬件视频编解码固件 | 华为Windows驱动包 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/{adspr,adspua,battmgr,cdspr}.jsn` | `pd-mapper`服务映射表 | 华为Windows驱动包 |
 
-**Wi-Fi板级数据名称**：从`linux-firmware`更新`board-2.bin`后，还需在crDroid源码树根目录对vendor仓库中的文件运行（再按[`docs/dev/vendor-repo.md`](../../../../docs/dev/vendor-repo.md)更新其校验值）：
+**Wi-Fi板级数据名称**：从`linux-firmware`更新`board-2.bin`后，还需在crDroid源码树根目录对vendor仓库中的文件运行（再按[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)更新其校验值）：
 
 ```bash
-python3 -I <本仓库>/scripts/wifi/ath11k-board-alias.py vendor/huawei/gaokun3/proprietary/vendor/firmware/ath11k/WCN6855/hw2.0/board-2.bin
+python3 -I <gaokun-android>/scripts/wifi/ath11k-board-alias.py vendor/huawei/gaokun3/proprietary/vendor/firmware/ath11k/WCN6855/hw2.0/board-2.bin
 ```
 
 设备树按`HW_GK3`选择Wi-Fi射频校准数据（`linux-patches:patches/dts/0027`），而`linux-firmware`只在`qmi-chip-id=2`下登记了这份数据，本机芯片上报的是18。脚本为`qmi-chip-id=18`补充一个指向同一份数据的名称，写入前校验数据的SHA-256，已包含该名称时不改动文件。缺少该名称时驱动会改用通用数据，信号减弱约22 dB，因此`device.mk`会使构建失败。vendor仓库中的`board-2.bin`已包含该名称。
@@ -43,7 +43,7 @@ unzip -o 200.0.10.0.zip 'qc*.cab' 'Qc*.cab' 'gfspi.cab'
 | `qcadsp8280.mbn` | `qcsubsys_ext_adsp8280.cab` |
 | `qccdsp8280.mbn` | `qcsubsys_ext_cdsp8280.cab` |
 | 传感器配置JSON、`sns_reg_config`、`socinfo` | `qcSensorsConfigQrd8280.cab` |
-| 指纹可信应用`fingerpr.mbn`（详见[`docs/dev/fingerprint-driver-design.md`](../../../../docs/dev/fingerprint-driver-design.md)） | `QcTreeExtOem8280.cab` |
+| 指纹可信应用`fingerpr.mbn`（详见[`docs/dev/fingerprint-driver-design.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/fingerprint-driver-design.md)） | `QcTreeExtOem8280.cab` |
 | `gfspi.dll`（用于导出Goodix配置模板，见第四节） | `gfspi.cab` |
 
 第二节表中其余源自华为Windows驱动包的固件（`qcdxkmsuc8280.mbn`、`qcvss8280.mbn`及`{adspr,adspua,battmgr,cdspr}.jsn`）同样位于`200.0.10.0.zip`内的对应高通cab归档中。
