@@ -544,7 +544,8 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 		 */
 		const auto rot = cam_->properties().get(libcamera::properties::Rotation);
 		const libcamera::Transform readout =
-			config_->orientation / libcamera::orientationFromRotation(rot ? *rot : 0);
+			config_->orientation /
+			libcamera::orientationFromRotation(rot ? *rot : 0).value_or(libcamera::Orientation::Rotate0);
 		const libcamera::PixelFormat pdFmt = facts_.pdLayout && facts_.pdLayout->gbrg
 							   ? libcamera::formats::SGBRG10_CSI2P
 							   : libcamera::formats::SGRBG10_CSI2P;
@@ -1965,8 +1966,8 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 			break;
 		}
 		ctrls.set(libcamera::controls::AeFlickerMode,
-			  periodUs > 0 ? libcamera::controls::FlickerManual
-				       : libcamera::controls::FlickerOff);
+			  periodUs > 0 ? libcamera::controls::AeFlickerModeManual
+				       : libcamera::controls::AeFlickerModeOff);
 		if (periodUs > 0)
 			ctrls.set(libcamera::controls::AeFlickerPeriod, periodUs);
 	}

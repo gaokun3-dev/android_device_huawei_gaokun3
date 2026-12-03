@@ -19,7 +19,7 @@ algorithms:
   - BlackLevel:
   - Agc:
       AeConstraintMode:
-        ConstraintNormal:
+        Normal:
           lower:
             qLo: 0.98
             qHi: 1.0
@@ -51,7 +51,7 @@ algorithms:
       transversePos: 0.02
       transverseNeg: 0.02
       AwbMode:
-        AwbAuto:
+        Auto:
           lo: 2300
           hi: 7500
   - Ccm:

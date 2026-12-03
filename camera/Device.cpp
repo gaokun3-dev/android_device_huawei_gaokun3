@@ -77,12 +77,12 @@ bool Device::init()
 	const libcamera::ControlList &props = cam_->properties();
 
 	/* 传感器阵列尺寸 */
-	auto pixelArray = props.get(libcamera::properties::PixelArraySize);
+	auto pixelArray = props.get(libcamera::properties::PixelArrayArea);
 	if (pixelArray) {
 		facts_.pixelArrayW = pixelArray->width;
 		facts_.pixelArrayH = pixelArray->height;
 	} else {
-		ALOGW("相机没有报 PixelArraySize");
+		ALOGW("相机没有报 PixelArrayArea");
 	}
 
 	/* 有效区优先使用PixelArrayActiveAreas，缺失时回退至全阵列。 */
@@ -138,7 +138,7 @@ bool Device::init()
 
 	/* 朝向 */
 	auto loc = props.get(libcamera::properties::Location);
-	facts_.frontFacing = !loc || *loc == libcamera::properties::CameraLocationFront;
+	facts_.frontFacing = !loc || *loc == libcamera::properties::LocationFront;
 
 	/*
 	 * 方向约定换算：
@@ -409,7 +409,7 @@ void Device::probe3aControls()
 	facts_.awbPresets = ctrls.count(&libcamera::controls::AwbEnable) &&
 			    ctrls.count(&libcamera::controls::ColourTemperature);
 	facts_.antibanding = takes(libcamera::controls::AeFlickerMode,
-				   libcamera::controls::FlickerManual) &&
+				   libcamera::controls::AeFlickerModeManual) &&
 			     ctrls.count(&libcamera::controls::AeFlickerPeriod);
 	ALOGI("%s: 3A controls: exposure compensation %d, AE lock %d, AWB lock %d, AWB presets %d, "
 	      "antibanding %d",

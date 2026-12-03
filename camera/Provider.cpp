@@ -60,7 +60,7 @@ bool Provider::init()
 		     const std::shared_ptr<libcamera::Camera> &b) {
 			  auto loc = [](const std::shared_ptr<libcamera::Camera> &c) {
 				  auto l = c->properties().get(libcamera::properties::Location);
-				  return l && *l == libcamera::properties::CameraLocationBack ? 0 : 1;
+				  return l && *l == libcamera::properties::LocationBack ? 0 : 1;
 			  };
 			  const int la = loc(a), lb = loc(b);
 			  if (la != lb)
