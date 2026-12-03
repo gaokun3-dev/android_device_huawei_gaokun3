@@ -9,6 +9,7 @@
 | [gaokun-android](https://github.com/gaokun3-dev/gaokun-android) | local manifest（按提交钉住本仓库及下列各仓库）、AOSP补丁队列、源码树准备脚本、安装器与文档 |
 | [android_vendor_huawei_gaokun3](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3) | 专有二进制文件，位于`vendor/huawei/gaokun3`，清单见[`proprietary-files.txt`](proprietary-files.txt) |
 | [gk3boot](https://github.com/gaokun3-dev/gk3boot) | 统一启动入口，源码位于`bootable/gk3boot`，二进制按[`prebuilt-gk3boot/gk3boot.lock`](prebuilt-gk3boot/gk3boot.lock)从release下载 |
+| [libcamera](https://github.com/gaokun3-dev/libcamera) | 相机HAL使用的libcamera（qcom-ife管线与IPA、Soong构建文件），位于`external/libcamera` |
 | [linux-patches](https://github.com/gaokun3-dev/linux-patches) | 内核补丁队列与配置脚本 |
 
 本仓库注释与文档中提到的`docs/`、`patches/`、`scripts/`、`installer/`、`manifests/`等路径均指gaokun-android仓库；`linux-patches:patches/<子系统>/<编号>`指linux-patches仓库中的补丁。

@@ -406,8 +406,8 @@ PRODUCT_SOONG_NAMESPACES += device/generic/goldfish
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf
 
-# 相机HAL（AIDL，基于external/libcamera与qcom-ife硬件ISP，详见docs/dev/camera.md与patches/libcamera/）。
-# 构建前须确保external/libcamera/generated/已由meson生成就位。
+# 相机HAL（AIDL，基于external/libcamera与qcom-ife硬件ISP，详见gaokun-android的docs/dev/camera.md）。
+# external/libcamera即gaokun3-dev/libcamera，Soong构建文件与生成源码都在其中。
 PRODUCT_PACKAGES += \
     android.hardware.camera.provider-service.gaokun3 \
     libcamera_gk3 \
@@ -415,7 +415,8 @@ PRODUCT_PACKAGES += \
     libcamera_ipa_qcom_ife_gk3
 
 # 相机特性与qcom-ife IPA调优配置（路径须符合libcamera config.h定义的IPA_CONFIG_DIR=/vendor/etc/libcamera/ipa，
-# 缺失<传感器型号>.yaml与uncalibrated.yaml会导致IPA初始化失败、摄像头无法注册；须与patches/libcamera同步）。
+# 缺失<传感器型号>.yaml与uncalibrated.yaml会导致IPA初始化失败、摄像头无法注册；须与external/libcamera中
+# src/ipa/qcom-ife/data/的同名文件一致）。
 # 相机设备节点权限统一写在ueventd.gaokun3.rc，不可另行覆盖/vendor/etc/ueventd.rc。
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/camera/gaokun3-camera-features.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/gaokun3-camera-features.xml \
