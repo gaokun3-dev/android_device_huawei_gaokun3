@@ -13,7 +13,7 @@ Keep changes in the repository where they belong:
 - **[android_vendor_huawei_gaokun3](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)**: Proprietary firmware, sensor configs, Histen engine, mic-array weights, fingerprint TA/Goodix template, and compiled DeepFilterNet3 QNN model (`vendor/huawei/gaokun3`), generated from [`proprietary-files.txt`](proprietary-files.txt) via [`extract-files.py`](extract-files.py) / [`setup-makefiles.py`](setup-makefiles.py).
 - **[gk3boot](https://github.com/gaokun3-dev/gk3boot)**: UEFI boot manager (`bootable/gk3boot` for `libgk3core` source builds; release binaries pinned in [`prebuilt-gk3boot/gk3boot.lock`](prebuilt-gk3boot/gk3boot.lock)).
 - **[libcamera](https://github.com/gaokun3-dev/libcamera)**: Forked libcamera with the `qcom-ife` pipeline/IPA and Soong build files (`external/libcamera`).
-- **[mesa](https://github.com/gaokun3-dev/mesa)**: Forked AOSP Mesa with the Turnip fixes, the meson2hermetic configuration and the generated `Android.bp` files that build `vulkan.freedreno` (`external/mesa3d`).
+- **[mesa](https://github.com/gaokun3-dev/mesa)**: Forked Mesa with the Turnip fixes, the meson2hermetic configuration and the generated `Android.bp` files that build `vulkan.freedreno` (`external/mesa3d`).
 - **[linux-patches](https://github.com/gaokun3-dev/linux-patches)**: Mainline kernel patch queue and config scripts (`linux-patches:patches/<subsystem>/<NNNN>`).
 
 **Never commit untracked build inputs or proprietary binaries**:
