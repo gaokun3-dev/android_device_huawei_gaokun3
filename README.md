@@ -10,6 +10,7 @@
 | [android_vendor_huawei_gaokun3](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3) | 专有二进制文件，位于`vendor/huawei/gaokun3`，清单见[`proprietary-files.txt`](proprietary-files.txt) |
 | [gk3boot](https://github.com/gaokun3-dev/gk3boot) | 统一启动入口，源码位于`bootable/gk3boot`，二进制按[`prebuilt-gk3boot/gk3boot.lock`](prebuilt-gk3boot/gk3boot.lock)从release下载 |
 | [libcamera](https://github.com/gaokun3-dev/libcamera) | 相机HAL使用的libcamera（qcom-ife管线与IPA、Soong构建文件），位于`external/libcamera` |
+| [mesa](https://github.com/gaokun3-dev/mesa) | 构建`vulkan.freedreno`的Mesa（Turnip的修正、meson2hermetic配置与生成的`Android.bp`），位于`external/mesa3d` |
 | [linux-patches](https://github.com/gaokun3-dev/linux-patches) | 内核补丁队列与配置脚本 |
 
 本仓库注释与文档中提到的`docs/`、`patches/`、`scripts/`、`installer/`、`manifests/`等路径均指gaokun-android仓库；`linux-patches:patches/<子系统>/<编号>`指linux-patches仓库中的补丁。
@@ -23,7 +24,7 @@
 | [`fingerprint/`](fingerprint/README.md)、[`face/`](face/README.md)、`biometrics/` | 指纹与人脸AIDL HAL，以及共用的challenge、令牌与锁定库 |
 | `boot_control/`、`bootimg/`、`health/`、`lights/`、`livedisplay/`、`thermal/`、`usb/`、`stylus/` | ESP槽位与`gk3boot`协同的`boot_control` HAL、boot镜像提取工具、充电控制/背光/LiveDisplay/温控/USB端口HAL及手写笔守护进程（`gk3pend`） |
 | [`effects/`](effects/README.md)、[`speakerfx/`](speakerfx/README.md)、[`micarray/`](micarray/README.md)、[`denoise/`](denoise/README.md)、`audio/` | 音频策略配置、扬声器Histen音效与低音增强处理链、内置麦克风阵列/AEC3采集钩子与CDSP NPU降噪服务 |
-| `parts/`、`overlay/`、`rro/`、`etc/`、`bin/`、`idc/`、`permissions/`、`mesa/`、`wifi/`（含[`wifi/regdb/`](wifi/regdb/README.md)） | 设备设置应用（Parts）、资源与RRO覆盖层、开机脚本、输入设备配置、Mesa构建配置与无线监管数据库 |
+| `parts/`、`overlay/`、`rro/`、`etc/`、`bin/`、`idc/`、`permissions/`、`wifi/`（含[`wifi/regdb/`](wifi/regdb/README.md)） | 设备设置应用（Parts）、资源与RRO覆盖层、开机脚本、输入设备配置与无线监管数据库 |
 | `sepolicy/`、`sepolicy_private/` | 设备侧SELinux策略与属性标签 |
 | [`prebuilt-boot/`](prebuilt-boot/README.md)、[`prebuilt-gk3boot/`](prebuilt-gk3boot/README.md)、[`prebuilt-apps/fcitx5/`](prebuilt-apps/fcitx5/README.md)、[`denoise/prebuilt/`](denoise/prebuilt/README.md)、[`face/prebuilt/`](face/prebuilt/README.md) | 不纳入版本控制的构建输入目录（仅保留说明、校验或锁文件） |
 | [`firmware/`](firmware/README.md)、[`hexagonrpcd-root/`](hexagonrpcd-root/README.md)、[`effects/prebuilt/`](effects/prebuilt/README.md)、[`micarray/prebuilt/`](micarray/prebuilt/README.md)、[`denoise/model/`](denoise/model/README.md) | 专有文件与预编译模型的来源及提取说明（实际文件由vendor仓库提供，见[`proprietary-files.txt`](proprietary-files.txt)） |

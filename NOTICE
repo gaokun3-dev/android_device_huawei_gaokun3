@@ -33,8 +33,6 @@ own terms, as marked in their SPDX headers and local license/notice files.
       regulatory.db and regulatory.db.p7s from wireless-regdb: **ISC**
       (Copyright (c) 2008, Luis R. Rodriguez, Johannes Berg, Michael Green;
       see wifi/regdb/LICENSE).
-* mesa/hermetic/android/*.toml:
-      **MIT** (Copyright 2026 The Magma GPU Project).
 * Files adapted from the Android Open Source Project, Google, or LineageOS keep
   their **Apache-2.0** headers and copyright lines. Apache-2.0 is one-way
   compatible with GPL-3, so they combine cleanly:
@@ -45,7 +43,6 @@ own terms, as marked in their SPDX headers and local license/notice files.
       audio/{audio,primary_audio,usb_audio}_policy_configuration.xml and
       permissions/tablet_core_hardware.xml    (AOSP)
       extract-files.py, setup-makefiles.py    (The LineageOS Project)
-      mesa/gaokun.toml                        (Copyright 2024 Google LLC)
 * Components under **Apache-2.0**, **BSD-3-Clause**, or **CC0-1.0** (per SPDX
   headers and local license files):
       denoise/service/: **Apache-2.0**, so that it may load Qualcomm's

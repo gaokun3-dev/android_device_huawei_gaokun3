@@ -9,10 +9,11 @@ This repository holds source code and configuration only: device makefiles (`Boa
 Keep changes in the repository where they belong:
 
 - **This repository (`android_device_huawei_gaokun3`)**: Device tree code, configs, HALs, overlays, SELinux policies, `proprietary-files.txt`, and `prebuilt-gk3boot/gk3boot.lock`.
-- **[gaokun-android](https://github.com/gaokun3-dev/gaokun-android)**: `manifests/local_manifest_gaokun3.xml` (pins this repository and sibling repositories by commit), AOSP/Mesa/BakaSU patch queues (`patches/`), source-tree preparation and fetch scripts (`scripts/`), installers (`installer/`), and cross-layer architecture documentation (`docs/dev/`). Paths such as `docs/`, `patches/`, `scripts/`, `installer/`, and `manifests/` referenced in comments or READMEs belong to `gaokun-android`.
+- **[gaokun-android](https://github.com/gaokun3-dev/gaokun-android)**: `manifests/local_manifest_gaokun3.xml` (pins this repository and sibling repositories by commit), AOSP/BakaSU patch queues (`patches/`), source-tree preparation and fetch scripts (`scripts/`), installers (`installer/`), and cross-layer architecture documentation (`docs/dev/`). Paths such as `docs/`, `patches/`, `scripts/`, `installer/`, and `manifests/` referenced in comments or READMEs belong to `gaokun-android`.
 - **[android_vendor_huawei_gaokun3](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)**: Proprietary firmware, sensor configs, Histen engine, mic-array weights, fingerprint TA/Goodix template, and compiled DeepFilterNet3 QNN model (`vendor/huawei/gaokun3`), generated from [`proprietary-files.txt`](proprietary-files.txt) via [`extract-files.py`](extract-files.py) / [`setup-makefiles.py`](setup-makefiles.py).
 - **[gk3boot](https://github.com/gaokun3-dev/gk3boot)**: UEFI boot manager (`bootable/gk3boot` for `libgk3core` source builds; release binaries pinned in [`prebuilt-gk3boot/gk3boot.lock`](prebuilt-gk3boot/gk3boot.lock)).
 - **[libcamera](https://github.com/gaokun3-dev/libcamera)**: Forked libcamera with the `qcom-ife` pipeline/IPA and Soong build files (`external/libcamera`).
+- **[mesa](https://github.com/gaokun3-dev/mesa)**: Forked AOSP Mesa with the Turnip fixes, the meson2hermetic configuration and the generated `Android.bp` files that build `vulkan.freedreno` (`external/mesa3d`).
 - **[linux-patches](https://github.com/gaokun3-dev/linux-patches)**: Mainline kernel patch queue and config scripts (`linux-patches:patches/<subsystem>/<NNNN>`).
 
 **Never commit untracked build inputs or proprietary binaries**:
@@ -48,7 +49,7 @@ Keep changes in the repository where they belong:
 
 ## 4. Licensing & NOTICE
 
-This repository as a whole is `GPL-3.0-or-later` ([`LICENSE`](LICENSE)), while several subsystems carry distinct licenses (for example `Apache-2.0` for `denoise/service/`, `face/`, `biometrics/`, `camera/`, and AOSP/LineageOS-derived files; `LGPL-2.1-or-later` for `fingerprint/gaokun3-matcher.{c,h}`; `GPL-2.0` / `MIT` for `stylus/`; `ISC` for `wifi/regdb/`; `MIT` for `mesa/hermetic/android/`).
+This repository as a whole is `GPL-3.0-or-later` ([`LICENSE`](LICENSE)), while several subsystems carry distinct licenses (for example `Apache-2.0` for `denoise/service/`, `face/`, `biometrics/`, `camera/`, and AOSP/LineageOS-derived files; `LGPL-2.1-or-later` for `fingerprint/gaokun3-matcher.{c,h}`; `GPL-2.0` / `MIT` for `stylus/`; `ISC` for `wifi/regdb/`).
 
 - Preserve existing `SPDX-License-Identifier` headers and upstream copyright lines.
 - Whenever you add third-party code or files under a license other than `GPL-3.0-or-later`, update [`NOTICE`](NOTICE) (and any module-level `NOTICE`/`LICENSE` file) in the same commit.

@@ -507,8 +507,7 @@ PRODUCT_COPY_FILES += \
     $(GAOKUN3_PROPRIETARY)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/qca/wcnhpnv21g.bin
 
 # 硬件Vulkan（Turnip / freedreno on主线msm DRM）：
-# 由scripts/mesa-a17/regen.sh基于external/mesa3d（26.1+）与mesa/hermetic/生成Android.bp并构建
-# vulkan.freedreno（见docs/dev/mesa-a17.md；repo sync与tree-fixes后须重新运行regen.sh）。
+# external/mesa3d即gaokun3-dev/mesa，其中已有生成好的Android.bp（见gaokun-android的docs/dev/mesa-a17.md）。
 # 依赖上方安装的qcdxkmsuc8280.mbn zap shader固件，缺失会导致adreno probe失败。
 PRODUCT_PACKAGES += \
     vulkan.freedreno
