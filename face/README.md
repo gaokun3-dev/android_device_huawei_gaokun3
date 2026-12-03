@@ -1,6 +1,6 @@
 # 人脸HAL（`face/`）
 
-面向本仓crDroid 17.0（Android 17）的AIDL face V4服务（`android.hardware.biometrics.face.IFace/default`）：录入、认证、枚举、删除、取消和用户切换，每个用户可录入一张人脸。前置相机经cameraserver取帧，人脸检测、识别与活体判断的模型在CDSP的NPU（Hexagon v68 HTP）上运行，图像预处理、比对与模板存储在HAL里完成。
+面向gaokun3的crDroid 17.0（Android 17）AIDL face V4服务（`android.hardware.biometrics.face.IFace/default`）：录入、认证、枚举、删除、取消和用户切换，每个用户可录入一张人脸。前置相机经cameraserver取帧，人脸检测、识别与活体判断的模型在CDSP的NPU（Hexagon v68 HTP）上运行，图像预处理、比对与模板存储在HAL里完成。
 
 | 文件 | 内容 |
 |---|---|
@@ -17,7 +17,7 @@
 
 服务向框架报告`STRONG`（Class 3），认证成功时签发HardwareAuthToken，可用于锁屏解锁、BiometricPrompt以及绑定生物识别的Keystore密钥。取舍与指纹HAL相同（[指纹HAL“能力边界”](../fingerprint/README.md#能力边界)）：本机的KeyMint与Gatekeeper本来就是软件实现，HAL在用户态签发令牌不会让密钥的保护比PIN更弱。
 
-活体判断使用单目RGB图像，能拒绝手机屏幕上显示的照片（见[`prebuilt/README.md`](prebuilt/README.md)第四节），纸质照片与面具尚未实测；没有红外或深度信息，不能与带结构光的手机人脸解锁相比。人脸库没有TEE保护，有root权限即可读写。
+活体判断使用单目RGB图像，能拒绝手机屏幕上显示的照片（见[`prebuilt/README.md`](prebuilt/README.md#精度与性能)），纸质照片与面具尚未实测；没有红外或深度信息，不能与带结构光的手机人脸解锁相比。人脸库没有TEE保护，有root权限即可读写。
 
 `TARGET_FACE_UNLOCK_SUPPORTED`不得开启：crDroid的FaceUnlock会另外注册一个人脸传感器（见`lineage_gaokun3.mk`）。
 

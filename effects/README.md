@@ -7,9 +7,9 @@ Histen引擎（内置多段EQ与低音增强） ──► LR4高通滤波 ──
 ```
 
 - **开关与分流机制**：由“设置 → 提示音和振动”中“高级”分组下的“扬声器音效”对话框控制，选项为“关闭”“低音增强”“华为Histen”，默认关闭（总开关`persist.sys.gaokun3.histen`，引擎`persist.sys.gaokun3.speakerfx.engine`）。选择“低音增强”（`bass`）时，音频由音频HAL内的[`speakerfx/`](../speakerfx/README.md)处理，本effect保持逐比特直通；仅当用户选择“华为Histen”（`histen`）时，才由本effect处理内置扬声器上的媒体流（耳机、蓝牙与USB音频一律直通）。
-- **专有二进制依赖**：Histen算法引擎（`libhw_histen_processing.so`）不纳入版本控制，需放置于[`prebuilt/`](prebuilt/README.md)。缺失该文件时不影响编译，运行时自动退化为仅执行自研高通与限幅链路。
+- **专有二进制依赖**：Histen算法引擎（`libhw_histen_processing.so`）由vendor仓库提供（来源与校验见[`prebuilt/README.md`](prebuilt/README.md)）。缺失该文件时不影响编译，运行时自动退化为仅执行自研高通与限幅链路。
 
-## 一、目录结构
+## 目录结构
 
 | 文件 / 目录 | 说明 |
 |---|---|
@@ -19,11 +19,11 @@ Histen引擎（内置多段EQ与低音增强） ──► LR4高通滤波 ──
 | `histen_scenes.h`、`gen_histen_scenes.py` | 从华为`sws_config.xml`提取的15组`SWS_SPK_*`场景参数表及其生成脚本 |
 | `audio_effects_config.xml` | 替代上游默认配置的effect注册表，在`music`流`<postprocess>`中挂载`gaokun_histen` |
 | [`measurement/`](measurement/README.md) | 离线频响扫描工具（`eqscan`）、Windows WASAPI回环采集与频响对比分析脚本 |
-| [`prebuilt/`](prebuilt/README.md) | 存放不入库的`libhw_histen_processing.so`专有二进制 |
+| [`prebuilt/`](prebuilt/README.md) | 记录`libhw_histen_processing.so`专有二进制的来源与校验（实际文件由vendor仓库提供） |
 
-## 二、架构与构建集成
+## 架构与构建集成
 
-### 1. AIDL Effect三层结构
+### AIDL Effect三层结构
 ```text
 AudioPolicyEffects（读取HAL getProcessings()公布的audio_effects_config.xml <postprocess>）
       │
@@ -43,7 +43,7 @@ effects HAL服务（APEX com.android.hardware.audio，SELinux域 hal_audio_defau
 - **APEX链接器命名空间放行（`patches/android/hardware-interfaces/0005`）**：effects HAL运行在vendor APEX `com.android.hardware.audio`中，默认隔离命名空间不放行`/vendor/lib64/soundfx/`。`patches/android/hardware-interfaces/0005`在该APEX的`linker.config.pb`中追加了`/vendor/${LIB}/soundfx`许可路径。
 - **SELinux属性转发**：由于`hal_audio_default`受`neverallow`限制不可直接读取`system_prop`（`persist.sys.*`），[`etc/histen.rc`](../etc/histen.rc)将其镜像为`vendor.gaokun3.histen.on`与`vendor.gaokun3.speakerfx.engine`（`vendor_gaokun3_prop`）。
 
-## 三、生效条件与低延迟音轨限制
+## 生效条件与低延迟音轨限制
 
 `music`流上的`gaokun_histen`实例仅在以下条件**同时满足**时执行信号处理，否则逐比特直通：
 
@@ -53,9 +53,9 @@ effects HAL服务（APEX com.android.hardware.audio，SELinux域 hal_audio_defau
 4. **输出设备为内置扬声器**：框架下发的设备类型为`OUT_SPEAKER`或`OUT_SPEAKER_SAFE`且连接标识为空（`d.connection.empty()`）；
 5. **双声道立体声格式**：Histen引擎仅在48 kHz采样率下接入（其他采样率仅运行自研扬声器保护链）。
 
-**低延迟（`FAST`）音轨限制**：主输出开启`FastMixer`后（`patches/android/hardware-interfaces/0008`），AudioFlinger拒绝在含`FAST`音轨的会话上挂载非硬件加速effect。使用低延迟通路的游戏音轨不会经过本模块；如需覆盖游戏音轨，请使用默认的音频HAL层“低音增强”模式（[`../speakerfx/README.md`](../speakerfx/README.md)）。
+**低延迟（`FAST`）音轨限制**：主输出开启`FastMixer`后（`patches/android/hardware-interfaces/0008`），AudioFlinger拒绝在含`FAST`音轨的会话上挂载非硬件加速effect。使用低延迟通路的游戏音轨不会经过本模块；如需覆盖游戏音轨，可改用音频HAL层的“低音增强”模式（[`../speakerfx/README.md`](../speakerfx/README.md)）。
 
-## 四、调试属性（root）
+## 调试属性（root）
 
 以下属性位于`persist.vendor.gaokun3.histen.*`命名空间下，仅在总开关开启且选择Histen模式时生效：
 
@@ -72,7 +72,7 @@ effects HAL服务（APEX com.android.hardware.audio，SELinux域 hal_audio_defau
 | `...ceiling` | dBFS（默认`-1`） | 限幅器输出天花板 | 约1秒 |
 | `...release` | ms（默认`120`） | 限幅器释放时间 | 约1秒 |
 
-## 五、日志验证与故障回退
+## 日志验证与故障回退
 
 ```sh
 adb shell su -c 'logcat -d -s gaokun_effect' | tail -40

@@ -6,7 +6,7 @@
 
 采集钩子通过Unix域套接字`/dev/socket/gk3denoise`（`SOCK_SEQPACKET`，协议定义见[`../micarray/denoise_protocol.h`](../micarray/denoise_protocol.h)）按块发送音频跳（hop），服务端按连接与声道维护滤波器状态并返回等长帧数据，固定引入3跳（30 ms）算法延迟。
 
-## 一、目录组成与相关组件
+## 目录组成与相关组件
 
 | 路径 | 说明 |
 |---|---|
@@ -17,10 +17,10 @@
 | `gk3denoise.rc` | `init`服务定义`vendor.gk3denoise`（运行用户`system`，套接字权限`0660 system:audio`） |
 | `../sepolicy/gk3denoise.te` | `gk3denoise`独立SELinux域及音频HAL连接权限规则 |
 | `../ueventd.gaokun3.rc` | 将`/dev/fastrpc-cdsp`节点所有者设为`system` |
-| `../device.mk` | 打包服务二进制、私有运行库、DSP侧skel组件、上下文模型与许可证文件 |
+| `../device.mk` | 打包服务二进制、私有运行库、DSP侧skel组件与许可证文件（上下文模型由vendor仓库安装） |
 | 主线提交`3ca6796122`（Linux 7.4已包含） | 将ADSP、CDSP与SLPI的FastRPC上下文标记为`dma-coherent`，修复CDSP加载skel时因缓存一致性时序触发的`AEE_EUNABLETOLOAD`错误 |
 
-## 二、关键实现机制
+## 关键实现机制
 
 - **SoC ID兼容覆写（`socid_override.c`）**：
   QNN Android运行库在初始化时通过libc的`open()`读取`/sys/devices/soc0/soc_id`并校验内置白名单；本机SC8280XP的`soc_id`为`449`，不在QNN硬编码列表内，直接加载会报错退出。`gk3denoised`在自身可执行文件内定义并导出`open`系列符号（通过`Android.bp`的`--export-dynamic-symbol`），仅在目标路径为`/sys/devices/soc0/soc_id`时返回`415`（与SC8280XP同为Hexagon v68架构的SM8350），其余路径透传系统调用。该机制仅作用于`gk3denoised`自身进程，无需全局挂载覆写。
@@ -33,7 +33,7 @@
 - **HTP功耗档位投票**：
   存在活动客户端连接时向HTP投票`low`性能档位，最后一个客户端连接断开时立即撤销投票以节省待机功耗。
 
-## 三、验证现状
+## 验证现状
 
-- **实机音频链路验证**：已自`v1.0.0-rc.4`起随正式ROM构建并部署，在SELinux Enforcing模式下运行于独立域且无AVC拒绝记录；实机NPU输出与离线参考实现逐位一致，音频HAL每85 ms音频块的IPC往返耗时约14 ms。
-- **SELinux编译期校验**：策略通过`lineage_gaokun3-cp2a-userdebug`完整编译检查（含`neverallow`断言、平台公开类型约束、`file_contexts`与`sepolicy_tests`）。
+- **实机音频链路验证**：随正式ROM构建并部署，在SELinux Enforcing模式下运行于独立域且无AVC拒绝记录；实机NPU输出与离线参考实现逐位一致，音频HAL每85 ms音频块的IPC往返耗时约14 ms。
+- **SELinux策略校验**：规则通过`lineage_gaokun3-cp2a-userdebug`完整编译检查（含`neverallow`断言、平台公开类型约束、`file_contexts`与`sepolicy_tests`）。

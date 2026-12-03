@@ -4,7 +4,7 @@
 
 这些文件由AP侧的`hexagonrpcd`守护进程通过FastRPC作为只读虚拟文件系统（设备路径`/vendor/etc/hexagonrpcd-root/`）提供给SLPI DSP读取。协议与运行机制详见[`docs/dev/sensors-ssc-protocol.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/sensors-ssc-protocol.md)。
 
-## 一、目录结构要求（安装后）
+## 目录结构要求（安装后）
 
 ```
 sensors/config/*.json     26个SEE传感器驱动配置JSON
@@ -16,7 +16,7 @@ socinfo/{hw_platform,platform_subtype,platform_subtype_id,
 
 注：`sensors/registry/registry`不在vendor仓库中，而是作为0字节空文件受控于`../etc/hexagonrpcd-empty-registry`（保持空文件可使DSP回退至默认启用全部传感器；切勿使用`sscregistrygen`预生成注册表文件）。
 
-## 二、提取方法
+## 提取方法
 
 可从公开的Windows驱动发布包提取（与[`../firmware/README.md`](../firmware/README.md)同一来源）：
 
@@ -36,4 +36,4 @@ unzip -o 200.0.10.0.zip 'qc*.cab'
 1. 对所有JSON与文本文件执行`dos2unix`转换换行符。
 2. 将`sns_reg_config`重命名为`sensors/sns_reg.conf`。
 
-由于本仓对`external/hexagonrpc`应用了路径末尾`\r`（CR）剥离补丁（位于分段解析函数`copy_segment_and_advance()`），`socinfo/`目录下无需创建带`\r`后缀的符号链接即可正常打包。
+由于gaokun-android对`external/hexagonrpc`应用了路径末尾`\r`（CR）剥离补丁（位于分段解析函数`copy_segment_and_advance()`），`socinfo/`目录下无需创建带`\r`后缀的符号链接即可正常打包。

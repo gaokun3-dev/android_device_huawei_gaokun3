@@ -6,7 +6,7 @@
 SLPI DSP → QMI/QRTR → libgaokun3ssc → SscHub → android.hardware.sensors-service.gaokun3 → SensorService
 ```
 
-## 一、实现结构
+## 实现结构
 
 本模块基于AOSP `hardware/interfaces/sensors/aidl/default/`（Apache-2.0）改造：
 
@@ -15,7 +15,7 @@ SLPI DSP → QMI/QRTR → libgaokun3ssc → SscHub → android.hardware.sensors-
 3. `Sensor::activate`将订阅状态同步至`SscHub`，实现按需启停。
 4. 加速度计和陀螺仪按屏幕自然方向的坐标轴上报。SSC给出的是芯片自身的坐标轴（安装矩阵全为0），即面板竖屏的坐标轴；屏幕的自然方向是横屏（设备树中面板的`rotation`，见`device.mk`），所以上报时换算为`x = -y`、`y = x`，`z`不变。
 
-## 二、`SscHub`单会话线程模型与按需启停
+## `SscHub`单会话线程模型与按需启停
 
 1. **单线程独占持久会话**：
    - `SscClient`内部维护事务计数与socket读取循环，不可跨线程并发调用。
@@ -27,7 +27,7 @@ SLPI DSP → QMI/QRTR → libgaokun3ssc → SscHub → android.hardware.sensors-
    - 若SLPI发生SSR重启，`hexagonrpcd`必须在SLPI恢复运行后重启一次，SEE才会重新注册传感器。
    - 当`SscHub`检测到超时未收到数据或未注册传感器时，置位属性`vendor.gaokun3.sscrecover.req`，由`etc/sscrecover.rc`调用`bin/gaokun3-ssc-recover.sh`按顺序重启`hexagonrpcd`与本HAL服务。
 
-## 三、环境光传感器（`ambient_light`）流类型筛选
+## 环境光传感器（`ambient_light`）流类型筛选
 
 SLPI固件中的`tcs3701`驱动为`ambient_light`注册了两个SUID：
 

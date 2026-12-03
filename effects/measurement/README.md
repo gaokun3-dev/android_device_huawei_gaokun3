@@ -1,8 +1,8 @@
-# `audio-measurement`：与Windows的频响对照测量（脚本与数据）
+# 与Windows的扬声器频响对照测量（`effects/measurement/`）
 
 本目录包含扬声器处理链的测量脚本与Windows对照测量数据（不含华为闭源二进制与`sws_config.xml`），用于复查和复现“Windows侧响度更高且低频更足”“整体增益差约12 dB”“116–145 Hz凹陷与185 Hz峰值”等测量结论。音频效果链实现详见[`../README.md`](../README.md)与[`docs/dev/audio-video.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/audio-video.md)。
 
-## 一、两种测量域
+## 两种测量域
 
 | 测量域 | 测量对象 | Windows侧 | Android侧 |
 |---|---|---|---|
@@ -11,7 +11,7 @@
 
 主力采用数字域的原因：两侧均消除了房间反射、麦克风频响与扬声器物理差异，差值直接对应数字信号处理链的差异；声学域用于测定绝对响度差并与数字域结果交叉印证。
 
-## 二、目录结构
+## 目录结构
 
 ```text
 measurement/
@@ -29,7 +29,7 @@ measurement/
     └── win-freq-response.csv          # Windows扬声器端声学频响（92个1/12 oct采样点）
 ```
 
-## 三、复现步骤
+## 复现步骤
 
 ### Windows侧（数字域）
 
@@ -49,7 +49,7 @@ $NDK/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android34-clang -O2 android/eq
 adb push eqscan /data/local/tmp/
 adb shell /data/local/tmp/eqscan /data/local/tmp/eqscan-out 3   # 场景3 (SWS_SPK_LANDSCAPE_TWO)
 adb pull /data/local/tmp/eqscan-out ./eqscan-out
-python3 android/eqscan_report.py eqscan-out                     # 生成eqscan_curves.csv
+python3 android/eqscan_report.py eqscan-out                     # 生成eqscan_curves.csv（data/中保存的基线副本命名为eqscan-curves.csv）
 ```
 
 ### 曲线对比与EQ求解
@@ -67,7 +67,7 @@ python3 analysis/win_vs_android.py --win data/win-digital-response.csv \
 
 依赖：`python3`、`numpy`（求解器另需`scipy`，Windows侧采集需`soundcard`）。
 
-## 四、关键测量结论
+## 关键测量结论
 
 1. **整体增益差约`+12 dB`**：数字域实测`@1 kHz`相差`+12.27 dB`，声学域双机位外录实测相差`+11.6 dB`，两者吻合，证实未加载音效插件时Android侧响度偏低源于缺少Windows侧软件音效链与功放增益配置。
 2. **频响形状差异**：Windows APO链在116–145 Hz存在凹陷、185 Hz存在峰值、590 Hz与3300 Hz存在窄谷；而Histen引擎默认场景表在110–230 Hz为`+13`至`+15 dB`平台，需配合后置LR4高通滤波器（HPF）与EQ槽位联合整形。
@@ -76,7 +76,7 @@ python3 analysis/win_vs_android.py --win data/win-digital-response.csv \
    - `win_vs_android.py`求解器仅评估`--grid-lo`（默认90 Hz）以上的频响残差，不包含振膜非线性失真（THD）约束。
    - 实测表明，若将HPF从150 Hz降至90 Hz，40–60 Hz频段净抬升达`+12.6`至`+15.5 dB`，显著增加微型扬声器冲程与破音风险；而在150 Hz LR4高通下，150 Hz处的THD从`-2.7 dB`降至`-26.8 dB`。因此ROM默认部署保持`HPF = 150 Hz`、`makeup = +4 dB`、WSA883x `PA Volume = 21`（内核驱动上限为`23`，即`+9 dB`）。
 
-## 五、测量注意事项
+## 测量注意事项
 
 - **`SpeakerChain`高通叠加**：`eqscan`仅测量Histen引擎本身，而实际运行链路为`SpeakerChain(Histen(...))`，LR4高通位于Histen之后，对比时需通过`win_vs_android.py --hpf`将该高通计入Android侧曲线。
 - **扫频激励幅度**：`eqscan`使用`0.10`（`-20 dBFS`）扫频幅度，避免触发引擎内部限幅器/DRC非线性区；运行结束时需确认钳位样本数为`0`。

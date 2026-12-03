@@ -1,8 +1,8 @@
 # Proprietary files for the Huawei MateBook E Go (gaokun3).
 # extract-files.py copies them from a gaokun3 build into vendor/huawei/gaokun3;
 # setup-makefiles.py writes the makefiles that install them. Each line is pinned by SHA-1.
-# Where each file comes from: device/huawei/gaokun3/firmware/README.md,
-# hexagonrpcd-root/README.md, effects/prebuilt/README.md and micarray/prebuilt/README.md.
+# Where each file comes from: firmware/README.md, hexagonrpcd-root/README.md,
+# effects/prebuilt/README.md, micarray/prebuilt/README.md, and denoise/model/README.md.
 
 # Adreno A690 GPU microcode (linux-firmware)
 vendor/firmware/qcom/a660_sqe.fw|595a2808c21e048a8d210158565bcfb169f134c9

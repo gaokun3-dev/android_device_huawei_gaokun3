@@ -2,7 +2,7 @@
 
 统一启动入口（`gk3boot.efi`）与fastboot执行端（`fastboot.img`）由[gk3boot仓库](https://github.com/gaokun3-dev/gk3boot)维护，完整设计与实现规范见该仓库的[README](https://github.com/gaokun3-dev/gk3boot/blob/main/README.md)。本目录只纳入本说明与钉住版本的`gk3boot.lock`，二进制文件由`.gitignore`忽略。
 
-## 一、目录结构与文件要求
+## 目录结构与文件要求
 
 ```text
 gk3boot.lock   钉住的发布版本、其tag所指的提交，以及gk3boot.efi与fastboot.img的sha256（纳入版本控制）
@@ -18,7 +18,7 @@ commit         该版本构建所用的提交，来自release，用于核对（�
   - `version`内容必须与`gk3boot.efi`内部嵌入的版本串（`gk3boot-<version>`）完全一致，gaokun-android的`scripts/prepare-tree.sh`在准备源码树时提取二进制中的字符串进行比对。
   - `fastboot.img`与`gk3boot.efi`共用同一个`version`，同步部署至同一`EFI/gk3boot/<version>/`目录并随版本轮换或回收。gk3boot的每个发布版本都有自己的版本号，旧版本能正常保留至上一版回退槽（`gk3prev`）。
 
-## 二、获取与更新
+## 获取与更新
 
 ```sh
 python3 <gaokun-android>/scripts/fetch-gk3boot.py <本目录>           # 按gk3boot.lock下载并校验，写入version
@@ -36,7 +36,7 @@ python3 <gaokun-android>/scripts/fetch-gk3boot.py --check <本目录>   # 只核
 
 安装器以submodule `installer/backend/third_party/gk3boot`引用gk3boot仓库，与这里分开更新。
 
-## 三、ESP部署模式与条目格式
+## ESP部署模式与条目格式
 
 打包进`/vendor/boot/gk3boot/`的产物由`boot_control` HAL（开机完成时）与[`gaokun3-ota-postinstall.sh`](../bin/gaokun3-ota-postinstall.sh)（OTA升级时）根据属性`persist.vendor.gaokun3.gk3boot`（[`device.mk`](../device.mk)默认设为`action`）部署至ESP：
 

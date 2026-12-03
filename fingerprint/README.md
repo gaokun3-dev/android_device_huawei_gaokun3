@@ -1,6 +1,6 @@
 # crDroid指纹HAL（FTE7001、GDIX5125）
 
-面向本仓crDroid 17.0（Android 17）的AIDL fingerprint V4服务：录入（每指16次）、认证、
+面向gaokun3的crDroid 17.0（Android 17）AIDL fingerprint V4服务：录入（每指16次）、认证、
 接触检测、枚举、删除、取消和用户切换，最多5根手指。取图经内核的fpcmd驱动和厂商TA，
 解码、匹配和模板存储都在HAL里。FocalTech FTE7001和Goodix GDIX5125共用一个镜像，
 型号在运行时判断。构建、部署和实机检查的经过见
@@ -34,9 +34,7 @@ resetLockout成功时清零。单调时钟计时；进程重启在timed边界重
 challenge按用户保存在服务里，不随会话销毁：每个用户最多16个，生成后10分钟内有效。传感器出错时HAL报
 `HW_UNAVAILABLE`并退役当前会话，框架新建会话后，设置用原来的授权令牌重试录入，新会话因此要能识别这个challenge。
 
-HAL随镜像构建。
-
-本HAL报告`STRONG`（Class 3）。SystemUI在Class 3指纹临时锁定期间只检测接触，不再请求认证；锁定期满时HAL发出
+SystemUI在Class 3指纹临时锁定期间只检测接触，不再请求认证；锁定期满时HAL发出
 `onLockoutCleared`，SystemUI随之恢复认证。
 
 ## 令牌
@@ -127,12 +125,12 @@ shutdown一旦失败，保留DMA缓冲且拒绝重试和重新open，重启后�
 ## 本地输入和Android构建
 
 TA和Goodix模板是专有二进制，不在本仓库，由vendor仓库（`vendor/huawei/gaokun3`）安装，来源见
-[`firmware/README.md`](../firmware/README.md)第三、四节。更新vendor仓库中的这两个文件时使用下面的脚本，它只离线写本地目录，
+[`firmware/README.md`](../firmware/README.md)的“从公开Windows驱动归档提取”与“指纹TA与Goodix配置模板”两节。更新vendor仓库中的这两个文件时使用下面的脚本，它只离线写本地目录，
 不连接构建机或真机：它核对TA哈希（`--ta`给出驱动包里的`fingerpr.mbn`；不给时从私有交接包读取并核验整份交接包），
 再从`gfspi.dll`导出Goodix模板，写入`--firmware-dir`。可先输出到独立目录检查。
 
 ```sh
-python3 scripts/fingerprint/prepare-crdroid.py --ta /path/to/fingerpr.mbn --gfspi /path/to/gfspi.dll \
+python3 <gaokun-android>/scripts/fingerprint/prepare-crdroid.py --ta /path/to/fingerpr.mbn --gfspi /path/to/gfspi.dll \
     --firmware-dir <vendor/huawei/gaokun3>/proprietary/vendor/firmware
 ```
 
@@ -256,7 +254,4 @@ AddressSanitizer + UBSan下运行：
 更换。
 `test-integration.py`检查补丁能否打上、UAPI是否一致、V4接口覆盖、镜像总是装入HAL与固件、缺失或改动的输入被拒绝，以及输入准备。
 
-录入、解锁和拒绝其他手指已在Goodix机器上随ROM构建的正式服务与SELinux策略下实测过；在FTE7001机器上已有1.0.0-rc.4的实机录入解锁反馈（因像素间距未校准，录入需按压较多次），#133的录入修复与FTE7001像素间距标定仍待实机核对。
-令牌的签发与校验在Goodix机器上实测过：录入时校验Gatekeeper的令牌、锁屏解锁、加密认证（BiometricPrompt）、
-绑定authenticatorId和绑定SID的限时密钥、指纹解锁后的“设备已解锁”密钥，以及输入PIN后的`resetLockout`。
-随ROM构建的这一版HAL及其SELinux规则（`hal_client_domain`）尚未上机测试，规则已通过完整的策略编译检查。
+录入、解锁、拒绝其他手指以及令牌的签发与校验均已在Goodix机器上随ROM构建的正式服务与SELinux策略（含`hal_client_domain`规则）下实测通过，覆盖录入时校验Gatekeeper令牌、锁屏解锁、加密认证（BiometricPrompt）、绑定`authenticatorId`和绑定SID的限时密钥、指纹解锁后的“设备已解锁”密钥，以及输入PIN后的`resetLockout`。在FTE7001机器上已有1.0.0-rc.4的实机录入解锁反馈（因像素间距未校准，录入需按压较多次），`gaokun-android#133`的录入修复与FTE7001像素间距标定仍待实机核对。

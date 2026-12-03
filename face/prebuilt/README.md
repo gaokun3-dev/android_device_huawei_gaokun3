@@ -17,11 +17,11 @@
 
 模型随构建用的预置文件提供，需放入crDroid源码树中的本目录；gaokun-android的[`scripts/prepare-tree.sh`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/scripts/prepare-tree.sh)在准备源码树时按`face.mk`核对本目录，模型缺失或不符时停止（如需在无模型时构建，可设置`GK3_ALLOW_NO_FACE=1`）。
 
-## 一、不纳入版本控制的原因
+## 不纳入版本控制的原因
 
 四个模型合计约52 MB（压缩后约39 MB），其中识别模型约44 MB，纳入版本库会使仓库体积成倍增长，且每次更换模型都会再增加相近的体积。检测与识别模型由InsightFace发布的预训练权重转换而来，这些权重仅限非商业研究用途。模型随构建用的预置文件提供，如需获取请联系维护者。
 
-## 二、来源
+## 来源
 
 | 模型 | 来源 | 许可 |
 |---|---|---|
@@ -29,7 +29,7 @@
 | ArcFace R50 | 同一模型包中的`w600k_r50.onnx`（SHA-256 `4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43`） | 仅限非商业研究用途 |
 | MiniFASNetV2 / V1SE | [minivision-ai/Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing)提交`b6d5f04a`中的`2.7_80x80_MiniFASNetV2.pth`（SHA-256 `a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0`）与`4_0_0_80x80_MiniFASNetV1SE.pth`（SHA-256 `84ee1d37d96894d5e82de5a57df044ef80a58be2b218b5ed7cdfd875ec2f5990`） | Apache-2.0 |
 
-## 三、转换方法
+## 转换方法
 
 1. **静态ONNX**：检测模型经onnxsim固定为`1x3x320x320`输入（简化后须手工更正声明的输出形状）；MiniFASNet由PyTorch权重导出（旧版TorchScript导出器，opset 13，输出未经softmax的3类logits）；识别模型直接使用原始ONNX。
 2. **量化**：QAIRT `2.43.0.260128`（与降噪服务相同，见[`../../denoise/prebuilt/README.md`](../../denoise/prebuilt/README.md)）的`qnn-onnx-converter`，8位逐通道权重、32位偏置；检测与识别为8位激活（`a8w8`），活体为16位激活（`a16w8`，8位激活下与浮点的判断一致率仅97%）。输入、输出布局保持原模型不变。
@@ -38,7 +38,7 @@
 
 更换QAIRT版本时须使用对应版本的工具链重新生成全部模型，更新[`../face.mk`](../face.mk)与本文件中的SHA-256，并同步更新[`../Engine.h`](../Engine.h)中的`kModelId`。`kModelId`变化后，库中已有的特征作废：HAL在下一次认证时用录入时保存的对齐人脸重新计算特征，用户无须重新录入；认证时学到的特征随之丢弃。识别模型的输入（ArcFace的5点对齐、112x112）如有变化，保存的人脸图不再适用，须让用户重新录入。
 
-## 四、精度与性能
+## 精度与性能
 
 - **识别**：浮点R50在LFW全部13,233张图像（约4,170万个冒认对）上的验证准确率为99.82%，FAR为`1e-4 / 1e-5 / 1e-6`时TAR为`99.94 / 99.91 / 99.39%`。量化后在3,000张图像的测试子集上（x86 HTP模拟器），FAR为`1e-4 / 1e-5`时TAR为`99.78 / 99.66%`，同一子集上浮点为`99.79 / 99.67%`。
 - **检测**：200幅测试图像，量化与浮点相比无漏检、无多检，关键点最大误差平均为两眼间距的1.0%。

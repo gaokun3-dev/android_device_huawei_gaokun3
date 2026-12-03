@@ -4,7 +4,7 @@
 
 由于本机使用外部构建的主线Linux内核（[gaokun3-dev/linux-patches](https://github.com/gaokun3-dev/linux-patches)重放出的内核树，由[`scripts/kernel-source.conf`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/scripts/kernel-source.conf)固定），内核镜像与DTB需作为预编译产物放置于本目录，供AOSP构建系统打包`boot.img`。
 
-## 一、目录结构与文件要求
+## 目录结构与文件要求
 
 ```text
 vmlinuz.efi          内核镜像（开启EFI_ZBOOT的自解压PE镜像，约14 MB；请勿放入未压缩的Image）
@@ -15,7 +15,7 @@ dtb/gaokun3.dtb      设备树二进制（目录名由BoardConfig.mk中的BOARD_
 - **`vmlinuz.efi`安装目标**：由[`BoardConfig.mk`](../BoardConfig.mk)中的`TARGET_PREBUILT_KERNEL`指向本文件，再由Lineage `kernel.mk`复制为`$(PRODUCT_OUT)/kernel`（请勿再在`PRODUCT_COPY_FILES`中重复复制至`kernel`，否则会触发make目标冲突）。
 - **为何使用`EFI_ZBOOT`**：OTA `postinstall`钩子会将内核解包写入300 MiB的ESP分区（A/B双槽各存一份，且与固件胶囊文件共用空间）。`EFI_ZBOOT`将单份内核体积从约39.4 MB压缩至约14.0 MB，显著降低ESP空间占用，并可直接由`systemd-boot`或`gk3boot.efi`加载启动。
 
-## 二、编译与更新步骤
+## 编译与更新步骤
 
 ```sh
 KOUT=<out目录的绝对路径>

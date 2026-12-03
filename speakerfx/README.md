@@ -5,15 +5,15 @@
 - **开关与模式协同**：由“设置 → 提示音和振动”中“高级”分组下的“扬声器音效”对话框控制，选项为“关闭”“低音增强”“华为Histen”，默认关闭。总开关是`persist.sys.gaokun3.histen`，引擎是`persist.sys.gaokun3.speakerfx.engine`。选择“低音增强”（`bass`）时由本库处理；选择“华为Histen”（`histen`）时，则本库保持逐比特直通，改由会话级音效（[`../effects/README.md`](../effects/README.md)）接管。两个属性均由[`etc/histen.rc`](../etc/histen.rc)镜像至`vendor.gaokun3.*`供HAL读取。
 - **作用范围**：仅处理内置扬声器（ALSA `card 0` / `device 1`），有线耳机、蓝牙与USB音频一律直通。
 
-## 一、设计背景：为何置于音频HAL层
+## 设计背景：为何置于音频HAL层
 
 主输出流开启`FastMixer`后（`patches/android/hardware-interfaces/0008`），AudioFlinger禁止在挂载低延迟`FAST`音轨的会话上启用非硬件加速的软件effect（`checkEffectCompatibility_l`）。使用AAudio/OpenSL ES低延迟通路的音乐游戏（如Project SEKAI）音频均走`FAST`轨，会话级effect无法覆盖。
 
 将处理钩子置于音频HAL的`StreamPrimary`播放输出出口有两个优势：
 1. 能够覆盖包括`FAST`音轨在内的全部扬声器输出；
-2. 借用WSA数字混音器6 dB余量（见第三节）期间，所有发声通道均受同一个`-1 dBFS`前瞻限幅器保护，不会出现系统提示音或游戏音效因未过限幅器而意外暴涨6 dB的问题。
+2. 借用WSA数字混音器6 dB余量（见[WSA数字混音器余量借用机制](#wsa数字混音器余量借用机制)）期间，所有发声通道均受同一个`-1 dBFS`前瞻限幅器保护，不会出现系统提示音或游戏音效因未过限幅器而意外暴涨6 dB的问题。
 
-## 二、模块组成与信号处理链
+## 模块组成与信号处理链
 
 | 文件 / 补丁 | 职责说明 |
 |---|---|
@@ -35,7 +35,7 @@
 （gb ≤ 1为低音组可用余量增益，gf为全频段-1 dBFS限幅增益，两者共用3 ms前瞻缓冲）
 ```
 
-## 三、WSA数字混音器余量借用机制
+## WSA数字混音器余量借用机制
 
 启用WSA端口映射补丁（`linux-patches:patches/audio/0002`、`0003`与`linux-patches:patches/dts/0019`）后，内置扬声器的`WSA_RX0/RX1 Digital Volume`基准值为`78`（`-6 dB`）。为给低频瞬态留出充足动态范围，本库在工作期间会临时借用这6 dB余量：
 
@@ -43,7 +43,7 @@
 - **链内增益补偿**：处理库每100 ms回读一次混音器实际值，将超出基准值的增益从链内`makeup`中扣除（若播放中途关闭开关或切换至Histen，则对直通样本施加等量衰减）。因此人声与中高频的主观响度始终与基准状态保持一致，多出的6 dB物理余量仅分配给受限幅器约束的低频峰值。
 - **直接调用`tinyplay`时的注意**：若在音频HAL持流借用余量（混音器为`84`）期间绕过HAL直接使用`tinyplay`写PCM，输出电平会比基准高6 dB；声学测量应统一通过Android音频框架播放。
 
-## 四、调试属性（root）
+## 调试属性（root）
 
 以下属性位于`persist.vendor.gaokun3.speakerfx.bass.*`命名空间下，修改后约1秒内生效（设为空串恢复默认值）：
 
@@ -63,7 +63,7 @@
 | `...bass.makeup` | `+4` dB（`-20`–`12`） | 链内补偿增益（实际生效值会减去借用的混音器数字增益） |
 | `vendor.gaokun3.speakerfx.ref` | 空（非持久） | 设为`1`时进入盲测参考模式：输出同响度、同延迟（3 ms）且经同一限幅器的未增强信号 |
 
-## 五、验证与性能开销
+## 验证与性能开销
 
 ```sh
 adb shell su -c 'logcat -d -s gaokun_spkfx AHAL_StreamPrimary audioroute' | tail -20
