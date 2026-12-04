@@ -26,15 +26,15 @@
 | [`effects/`](effects/README.md)、[`speakerfx/`](speakerfx/README.md)、[`micarray/`](micarray/README.md)、[`denoise/`](denoise/README.md)、`audio/` | 音频策略配置、扬声器Histen音效与低音增强处理链、内置麦克风阵列/AEC3采集钩子与CDSP NPU降噪服务 |
 | `parts/`、`overlay/`、`rro/`、`etc/`、`bin/`、`idc/`、`permissions/`、`wifi/`（含[`wifi/regdb/`](wifi/regdb/README.md)） | 设备设置应用（Parts）、资源与RRO覆盖层、开机脚本、输入设备配置与无线监管数据库 |
 | `sepolicy/`、`sepolicy_private/` | 设备侧SELinux策略与属性标签 |
-| [`prebuilt-boot/`](prebuilt-boot/README.md)、[`prebuilt-gk3boot/`](prebuilt-gk3boot/README.md)、[`prebuilt-apps/fcitx5/`](prebuilt-apps/fcitx5/README.md)、[`denoise/prebuilt/`](denoise/prebuilt/README.md)、[`face/prebuilt/`](face/prebuilt/README.md) | 不纳入版本控制的构建输入目录（仅保留说明、校验或锁文件） |
-| [`firmware/`](firmware/README.md)、[`hexagonrpcd-root/`](hexagonrpcd-root/README.md)、[`effects/prebuilt/`](effects/prebuilt/README.md)、[`micarray/prebuilt/`](micarray/prebuilt/README.md)、[`denoise/model/`](denoise/model/README.md) | 专有文件与预编译模型的来源及提取说明（实际文件由vendor仓库提供，见[`proprietary-files.txt`](proprietary-files.txt)） |
+| [`prebuilt-boot/`](prebuilt-boot/README.md)、[`prebuilt-gk3boot/`](prebuilt-gk3boot/README.md)、[`prebuilt-apps/fcitx5/`](prebuilt-apps/fcitx5/README.md)、[`denoise/prebuilt/`](denoise/prebuilt/README.md) | 不纳入版本控制的构建输入目录（仅保留说明、校验或锁文件） |
+| [`firmware/`](firmware/README.md)、[`hexagonrpcd-root/`](hexagonrpcd-root/README.md)、[`effects/prebuilt/`](effects/prebuilt/README.md)、[`micarray/prebuilt/`](micarray/prebuilt/README.md)、[`denoise/model/`](denoise/model/README.md)、[`face/prebuilt/`](face/prebuilt/README.md) | 专有文件与预编译模型的来源及提取说明（实际文件由vendor仓库提供，见[`proprietary-files.txt`](proprietary-files.txt)） |
 | `tests/`、`tools/` | 主机回归测试与设备端调试工具 |
 
 ## 构建
 
 构建步骤见gaokun-android的[`docs/BUILDING.zh-CN.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/BUILDING.zh-CN.md)。本仓库由local manifest同步至源码树，无需手动复制；每次`repo sync`之后运行gaokun-android的`scripts/prepare-tree.sh`。
 
-以下构建输入不纳入版本控制，各目录的README说明了来源：`prebuilt-boot/`（内核与DTB，需单独编译）、`prebuilt-gk3boot/`、`prebuilt-apps/fcitx5/`、`denoise/prebuilt/`（以上三项由准备脚本下载）、`face/prebuilt/`（人脸模型）。开发构建另需`adb_keys`。
+以下构建输入不纳入版本控制，各目录的README说明了来源：`prebuilt-boot/`（内核与DTB，需单独编译）、`prebuilt-gk3boot/`、`prebuilt-apps/fcitx5/`、`denoise/prebuilt/`（以上三项由准备脚本下载）。开发构建另需`adb_keys`。
 
 ## 主机测试
 

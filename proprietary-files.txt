@@ -2,7 +2,8 @@
 # extract-files.py copies them from a gaokun3 build into vendor/huawei/gaokun3;
 # setup-makefiles.py writes the makefiles that install them. Each line is pinned by SHA-1.
 # Where each file comes from: firmware/README.md, hexagonrpcd-root/README.md,
-# effects/prebuilt/README.md, micarray/prebuilt/README.md, and denoise/model/README.md.
+# effects/prebuilt/README.md, micarray/prebuilt/README.md, denoise/model/README.md,
+# and face/prebuilt/README.md.
 
 # Adreno A690 GPU microcode (linux-firmware)
 vendor/firmware/qcom/a660_sqe.fw|595a2808c21e048a8d210158565bcfb169f134c9
@@ -77,3 +78,10 @@ vendor/etc/micarray/hdrec_bf_data.bin|78a9b838888a86048dec1bb24741a8795bbf00e4
 # Microphone noise suppression: DeepFilterNet3 compiled for the CDSP HTP (denoise/model/README.md);
 # its licence texts stay in the device tree
 vendor/etc/gk3denoise/dfn3_v2_cal2_x8_a16w8_v68.bin|170789a795cd19db36902a9de5d2143539b4f1a1
+
+# Face unlock: detection, recognition and liveness models compiled for the CDSP HTP
+# (face/prebuilt/README.md)
+vendor/etc/gaokun3-face/scrfd_10g_320_a8w8_v68.bin|a6f71c12792cb9fee7f89fb391a129622629dea2
+vendor/etc/gaokun3-face/w600k_r50_a8w8_v68.bin|578d96098a5c7e2df728ea8dde0a5ef1417bf511
+vendor/etc/gaokun3-face/minifas_v2_27_a16w8_v68.bin|1462a952d6524c3b26e35e3e851b13e5fc3ab3b1
+vendor/etc/gaokun3-face/minifas_v1se_40_a16w8_v68.bin|deba077cb4f16cd3fa4b5dbbe6e1fb85858e65b0

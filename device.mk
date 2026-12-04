@@ -4,7 +4,7 @@
 
 LOCAL_PATH := device/huawei/gaokun3
 
-# 专有文件（固件、传感器配置、Histen引擎、麦克风阵列系数）由vendor/huawei/gaokun3安装：清单与校验值见
+# 专有文件（固件、传感器配置、Histen引擎、麦克风阵列系数、降噪模型与人脸模型）由vendor/huawei/gaokun3安装：清单与校验值见
 # proprietary-files.txt，用extract-files.py从gaokun3的构建中提取。下面另行安装的副本（recovery与first_stage_ramdisk、
 # hw2.1路径、拓扑别名）取自同一目录。
 $(call inherit-product, vendor/huawei/gaokun3/gaokun3-vendor.mk)
@@ -784,5 +784,5 @@ endif
 endif
 # 指纹HAL、TA与Goodix配置模板，见fingerprint/README.md。
 include $(LOCAL_PATH)/fingerprint/fingerprint.mk
-# 人脸HAL与模型，见face/README.md；模型不在时不编入人脸功能。
+# 人脸HAL与人脸特性，见face/README.md；模型由vendor仓库安装。
 include $(LOCAL_PATH)/face/face.mk

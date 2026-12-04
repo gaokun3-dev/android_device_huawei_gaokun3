@@ -66,17 +66,17 @@ own terms, as marked in their SPDX headers and local license/notice files.
       (denoise/prebuilt/README.md).
 * Binary files for this device (Huawei .mbn / .jsn / audioreach topology
   blobs, the SLPI sensor configuration, the Histen audio engine, the microphone
-  array weights, the fingerprint TA and Goodix configuration template, and the
-  compiled noise suppression model) are NOT contained in this repository. They
+  array weights, the fingerprint TA and Goodix configuration template, the
+  compiled noise suppression model, and the face detection, recognition and
+  liveness models used by face/) are NOT contained in this repository. They
   are in the separate vendor repository
   https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3
   (vendor/huawei/gaokun3), which is not covered by this repository's license
-  (the noise suppression model keeps DeepFilterNet's license). Where each file
+  (the noise suppression model keeps DeepFilterNet's license; the face models
+  keep the terms of the weights they were converted from). Where each file
   comes from: firmware/README.md, hexagonrpcd-root/README.md,
-  effects/prebuilt/README.md, micarray/prebuilt/README.md, and
-  denoise/model/README.md.
-* The face recognition and liveness models used by face/ are NOT contained in
-  this repository; their sources and terms are in face/prebuilt/README.md.
+  effects/prebuilt/README.md, micarray/prebuilt/README.md,
+  denoise/model/README.md, and face/prebuilt/README.md.
 * fcitx5-android (prebuilt-apps/fcitx5/): the APK is NOT contained in this
   repository; gaokun-android's scripts/fetch-fcitx5.py downloads the
   project's own signed release build (GNU Lesser General Public License v2.1,

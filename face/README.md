@@ -10,8 +10,8 @@
 | `Npu.{h,cpp}` | 经QNN加载上下文模型并在HTP上推理，操作期间提高HTP性能档 |
 | `Camera.{h,cpp}` | vendor版NDK相机：打开前摄，AImageReader输出640x480的YUV |
 | `Store.{h,cpp}` | 每个用户的人脸库 |
-| `face.mk` | 模型就位时编入HAL、模型与人脸特性 |
-| [`prebuilt/`](prebuilt/README.md) | 四个模型（不入库）：来源、转换方法、精度 |
+| `face.mk` | 编入HAL与人脸特性 |
+| [`prebuilt/`](prebuilt/README.md) | 四个模型的说明（模型由vendor仓库提供）：来源、转换方法、精度 |
 
 ## 能力边界
 

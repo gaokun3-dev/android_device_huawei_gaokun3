@@ -2,7 +2,7 @@
 // 人脸HAL（README.md）：从前置相机取帧，在CDSP的NPU上运行人脸检测、识别与活体模型。
 // 与降噪服务共用QNN运行库、libcdsprpc与CDSP外壳（denoise/，由device.mk装入/vendor/lib64/gk3denoise
 // 与/vendor/dsp/gk3denoise），编译用的QNN头文件同样由scripts/fetch-denoise-blobs.py放入
-// denoise/prebuilt/。模型不入库，见prebuilt/README.md与face.mk。
+// denoise/prebuilt/。模型由vendor仓库提供，见prebuilt/README.md。
 // 与降噪服务一样采用Apache-2.0，以便加载高通的专有QNN库。
 
 cc_defaults {

@@ -10,7 +10,7 @@ Keep changes in the repository where they belong:
 
 - **This repository (`android_device_huawei_gaokun3`)**: Device tree code, configs, HALs, overlays, SELinux policies, `proprietary-files.txt`, and `prebuilt-gk3boot/gk3boot.lock`.
 - **[gaokun-android](https://github.com/gaokun3-dev/gaokun-android)**: `manifests/local_manifest_gaokun3.xml` (pins this repository and sibling repositories by commit), AOSP/BakaSU patch queues (`patches/`), source-tree preparation and fetch scripts (`scripts/`), installers (`installer/`), and cross-layer architecture documentation (`docs/dev/`). Paths such as `docs/`, `patches/`, `scripts/`, `installer/`, and `manifests/` referenced in comments or READMEs belong to `gaokun-android`.
-- **[android_vendor_huawei_gaokun3](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)**: Proprietary firmware, sensor configs, Histen engine, mic-array weights, fingerprint TA/Goodix template, and compiled DeepFilterNet3 QNN model (`vendor/huawei/gaokun3`), generated from [`proprietary-files.txt`](proprietary-files.txt) via [`extract-files.py`](extract-files.py) / [`setup-makefiles.py`](setup-makefiles.py).
+- **[android_vendor_huawei_gaokun3](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)**: Proprietary firmware, sensor configs, Histen engine, mic-array weights, fingerprint TA/Goodix template, and the compiled DeepFilterNet3 and face QNN models (`vendor/huawei/gaokun3`), generated from [`proprietary-files.txt`](proprietary-files.txt) via [`extract-files.py`](extract-files.py) / [`setup-makefiles.py`](setup-makefiles.py).
 - **[gk3boot](https://github.com/gaokun3-dev/gk3boot)**: UEFI boot manager (`bootable/gk3boot` for `libgk3core` source builds; release binaries pinned in [`prebuilt-gk3boot/gk3boot.lock`](prebuilt-gk3boot/gk3boot.lock)).
 - **[libcamera](https://github.com/gaokun3-dev/libcamera)**: Forked libcamera with the `qcom-ife` pipeline/IPA and Soong build files (`external/libcamera`).
 - **[mesa](https://github.com/gaokun3-dev/mesa)**: Forked Mesa with the Turnip fixes, the meson2hermetic configuration and the generated `Android.bp` files that build `vulkan.freedreno` (`external/mesa3d`).
@@ -18,8 +18,8 @@ Keep changes in the repository where they belong:
 
 **Never commit untracked build inputs or proprietary binaries**:
 
-- `firmware/`, `hexagonrpcd-root/`, `effects/prebuilt/`, `micarray/prebuilt/`, and `denoise/model/` hold documentation (and license texts) only; their binaries live in the vendor repository.
-- `prebuilt-boot/`, `prebuilt-gk3boot/` (other than `README.md` and `gk3boot.lock`), `prebuilt-apps/fcitx5/*.apk`, `denoise/prebuilt/`, `face/prebuilt/`, and `adb_keys` are git-ignored build inputs. Never commit downloaded binaries, models, APKs, or personal keys.
+- `firmware/`, `hexagonrpcd-root/`, `effects/prebuilt/`, `micarray/prebuilt/`, `denoise/model/`, and `face/prebuilt/` hold documentation (and license texts) only; their binaries live in the vendor repository.
+- `prebuilt-boot/`, `prebuilt-gk3boot/` (other than `README.md` and `gk3boot.lock`), `prebuilt-apps/fcitx5/*.apk`, `denoise/prebuilt/`, and `adb_keys` are git-ignored build inputs. Never commit downloaded binaries, models, APKs, or personal keys.
 
 ## 2. Cross-Repository Coordination
 
@@ -27,7 +27,7 @@ Keep changes in the repository where they belong:
 - **Proprietary file updates**: Update the blob in `android_vendor_huawei_gaokun3`, update its SHA-1 in [`proprietary-files.txt`](proprietary-files.txt) and re-run `./setup-makefiles.py` from `device/huawei/gaokun3` in a source tree, then update both repository pins together in `gaokun-android`. See `gaokun-android`'s `docs/dev/vendor-repo.md`.
 - **`gk3boot` upgrades**: Keep `commit` in [`prebuilt-gk3boot/gk3boot.lock`](prebuilt-gk3boot/gk3boot.lock) identical to `bootable/gk3boot`'s `revision` in `gaokun-android`'s local manifest (`libgk3core` and `gk3boot.efi` must come from the same commit).
 - **Camera IPA tuning data**: Keep [`camera/ipa-data/qcom-ife/`](camera/ipa-data/qcom-ife/) synchronized with `src/ipa/qcom-ife/data/` in `gaokun3-dev/libcamera`.
-- **QAIRT / model upgrades**: Changing QAIRT version requires regenerating and verifying both the denoise model (`denoise/model/README.md`) and face models (`face/prebuilt/README.md`), plus updating `face/face.mk` and `kModelId` in `face/Engine.h` when face models change.
+- **QAIRT / model upgrades**: Changing QAIRT version requires regenerating and verifying both the denoise model (`denoise/model/README.md`) and face models (`face/prebuilt/README.md`), plus updating their SHA-1 in `proprietary-files.txt` (and the vendor repository) and `kModelId` in `face/Engine.h` when face models change.
 
 ## 3. Development Workflow, Verification & Safety
 

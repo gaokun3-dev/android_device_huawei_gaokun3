@@ -1,6 +1,6 @@
-# 人脸HAL模型（`face/prebuilt/`）
+# 人脸HAL模型来源（`face/prebuilt/`）
 
-本目录仅将本说明文件纳入Git版本控制。[人脸HAL](../README.md)运行所需的四个QNN上下文模型（面向CDSP HTP，Hexagon v68）放置于本目录：
+本目录只保留本说明。[人脸HAL](../README.md)运行所需的四个QNN上下文模型（面向CDSP HTP，Hexagon v68）由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装至`/vendor/etc/gaokun3-face/`（清单与校验值见[`../../proprietary-files.txt`](../../proprietary-files.txt)）；更新或新增文件的步骤见[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)。
 
 | 文件 | 用途 | 字节大小 | SHA-256 |
 |---|---|---|---|
@@ -8,18 +8,6 @@
 | `w600k_r50_a8w8_v68.bin` | 人脸识别，512维特征（ArcFace ResNet-50，WebFace600K训练） | `43,978,752` | `85788477465d8fa6a2556f49b1f2ef995bdcfacfa43ee0890de121047dd9de5e` |
 | `minifas_v2_27_a16w8_v68.bin` | 活体判断（MiniFASNetV2，以人脸框放大2.7倍取块） | `1,269,760` | `3f994350c2ede5d91abc060fb13fcc4d94fe57156d6e83c7af971a98c52a5ec0` |
 | `minifas_v1se_40_a16w8_v68.bin` | 活体判断（MiniFASNetV1SE，以人脸框放大4.0倍取块） | `1,253,376` | `8806bfe816d16633c58a13e014a4b8b9234a4fbce8399d68c42eb24d28b1f3f7` |
-
-[`../face.mk`](../face.mk)根据本目录的内容决定是否编入人脸功能：
-
-- **四个文件全部就位且哈希相符**：安装至`/vendor/etc/gaokun3-face/`，并编入人脸HAL与`android.hardware.biometrics.face`特性。
-- **一个都没有**：不编入人脸HAL与人脸特性，镜像照常构建，设置中不出现人脸解锁。
-- **只有一部分，或哈希不符**：构建报错终止。
-
-模型随构建用的预置文件提供，需放入crDroid源码树中的本目录；gaokun-android的[`scripts/prepare-tree.sh`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/scripts/prepare-tree.sh)在准备源码树时按`face.mk`核对本目录，模型缺失或不符时停止（如需在无模型时构建，可设置`GK3_ALLOW_NO_FACE=1`）。
-
-## 不纳入版本控制的原因
-
-四个模型合计约52 MB（压缩后约39 MB），其中识别模型约44 MB，纳入版本库会使仓库体积成倍增长，且每次更换模型都会再增加相近的体积。检测与识别模型由InsightFace发布的预训练权重转换而来，这些权重仅限非商业研究用途。模型随构建用的预置文件提供，如需获取请联系维护者。
 
 ## 来源
 
@@ -36,7 +24,7 @@
 3. **校准数据**：LFW中300个身份的图像，与评估用的身份不重叠。检测模型使用信箱式缩放至320x320的整幅图像（其中三分之一额外加边，使人脸更小）；识别模型使用5点对齐后的112x112人脸；活体模型使用按原仓库方法取块的80x80图像。预处理与HAL一致（[`../Vision.cpp`](../Vision.cpp)）：检测为RGB、`(x-127.5)/128`，识别为RGB、`(x-127.5)/127.5`，活体为BGR、`0~255`。
 4. **上下文二进制**：`qnn-context-binary-generator`，SoC Model `30`（SM8350，与SC8280XP同为Hexagon v68），unsigned PD。
 
-更换QAIRT版本时须使用对应版本的工具链重新生成全部模型，更新[`../face.mk`](../face.mk)与本文件中的SHA-256，并同步更新[`../Engine.h`](../Engine.h)中的`kModelId`。`kModelId`变化后，库中已有的特征作废：HAL在下一次认证时用录入时保存的对齐人脸重新计算特征，用户无须重新录入；认证时学到的特征随之丢弃。识别模型的输入（ArcFace的5点对齐、112x112）如有变化，保存的人脸图不再适用，须让用户重新录入。
+更换QAIRT版本时须使用对应版本的工具链重新生成全部模型，按[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)的步骤放入vendor仓库并更新`proprietary-files.txt`中的SHA-1，同时更新本文件中的SHA-256与[`../Engine.h`](../Engine.h)中的`kModelId`。`kModelId`变化后，库中已有的特征作废：HAL在下一次认证时用录入时保存的对齐人脸重新计算特征，用户无须重新录入；认证时学到的特征随之丢弃。识别模型的输入（ArcFace的5点对齐、112x112）如有变化，保存的人脸图不再适用，须让用户重新录入。
 
 ## 精度与性能
 
