@@ -7,7 +7,7 @@
      蓝牙通话走软件数据通路：SCO音频经HCI在蓝牙芯片和协议栈之间传输，CVSD由芯片编解码，mSBC与LC3由协议栈
      编解码，PCM经蓝牙音频HAL的HFP_SOFTWARE_ENCODING/DECODING会话与本模块交换。要与以下几处一起生效：
        * device.mk的bluetooth.sco.managed_by_audio与bluetooth.hfp.software_datapath.enabled；
-       * patches/android/hardware-interfaces/0012：HFP输出流不再受BT_SCO参数控制。
+       * crdroid-patches:patches/hardware-interfaces/0012：HFP输出流不再受BT_SCO参数控制。
 
      混音口的格式是ModuleBluetooth对HFP会话的约定（audio/aidl/default/bluetooth/DevicePortProxy.cpp）：
        * 采样率固定为32 kHz（kScoMixPortFixedSampleRate），HAL再按协商出的编解码器重采样到8、16或32 kHz；

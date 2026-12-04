@@ -1,6 +1,6 @@
 # 降噪服务外部预置组件目录（`denoise/prebuilt/`）
 
-本目录仅将本说明文件纳入Git版本控制。其余编译与运行所需的QNN SDK、DSP运行库及FastRPC源码由[`scripts/fetch-denoise-blobs.py`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/scripts/fetch-denoise-blobs.py)在构建前从公开渠道自动获取并校验SHA-256：
+本目录仅将本说明文件纳入Git版本控制。其余编译与运行所需的QNN SDK、DSP运行库及FastRPC源码由[`scripts/fetch-denoise-blobs.py`](https://github.com/gaokun3-dev/crdroid-patches/blob/lineage-24.0/scripts/fetch-denoise-blobs.py)在构建前从公开渠道自动获取并校验SHA-256：
 
 ```text
 qairt/lib/aarch64-android/libQnnHtp.so               # QNN HTP后端库（Android用户态）
@@ -15,7 +15,7 @@ fastrpc/src/**, fastrpc/inc/**, fastrpc/LICENSE.txt  # FastRPC用户态库源码
 SHA256SUMS                                           # 拉取脚本生成的校验清单
 ```
 
-gaokun-android的[`scripts/prepare-tree.sh`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/scripts/prepare-tree.sh)在准备源码树时调用`fetch-denoise-blobs.py`检查本目录：文件缺失或校验不匹配时重新拉取并校验SHA-256，失败时立即停止。
+crdroid-patches的[`scripts/prepare-tree.sh`](https://github.com/gaokun3-dev/crdroid-patches/blob/lineage-24.0/scripts/prepare-tree.sh)在准备源码树时调用`fetch-denoise-blobs.py`检查本目录：文件缺失或校验不匹配时重新拉取并校验SHA-256，失败时立即停止。
 
 ## 不纳入版本控制的原因
 
@@ -31,4 +31,4 @@ gaokun-android的[`scripts/prepare-tree.sh`](https://github.com/gaokun3-dev/gaok
 | `dsp/*` | [`matebook-e-go/uup-drivers-sc8280xp`](https://github.com/matebook-e-go/uup-drivers-sc8280xp/releases/tag/200.0.10.0)发布包中的`qcsubsys_ext_cdsp8280.cab`（仅按Range读取该成员），通过`cabextract`提取`CDSP/`目录下的3个文件 |
 | `fastrpc/**` | [`qualcomm/fastrpc`](https://github.com/qualcomm/fastrpc)固定提交（`FASTRPC_COMMIT`），仅提取`src/`、`inc/`与`LICENSE.txt` |
 
-所有二进制文件与源码目录树的期望SHA-256均固定在[`scripts/fetch-denoise-blobs.py`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/scripts/fetch-denoise-blobs.py)中（`QAIRT_FILES`、`DSP_FILES`、`FASTRPC_TREES`、`FASTRPC_LICENSE_SHA`）。若升级QAIRT版本，需同步使用对应版本的工具链重新生成并验证[`../model/`](../model/README.md)下的QNN上下文模型。
+所有二进制文件与源码目录树的期望SHA-256均固定在[`scripts/fetch-denoise-blobs.py`](https://github.com/gaokun3-dev/crdroid-patches/blob/lineage-24.0/scripts/fetch-denoise-blobs.py)中（`QAIRT_FILES`、`DSP_FILES`、`FASTRPC_TREES`、`FASTRPC_LICENSE_SHA`）。若升级QAIRT版本，需同步使用对应版本的工具链重新生成并验证[`../model/`](../model/README.md)下的QNN上下文模型。

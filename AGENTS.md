@@ -9,7 +9,8 @@ This repository holds source code and configuration only: device makefiles (`Boa
 Keep changes in the repository where they belong:
 
 - **This repository (`android_device_huawei_gaokun3`)**: Device tree code, configs, HALs, overlays, SELinux policies, `proprietary-files.txt`, and `prebuilt-gk3boot/gk3boot.lock`.
-- **[gaokun-android](https://github.com/gaokun3-dev/gaokun-android)**: `manifests/local_manifest_gaokun3.xml` (pins this repository and sibling repositories by commit), AOSP/BakaSU patch queues (`patches/`), source-tree preparation and fetch scripts (`scripts/`), installers (`installer/`), and cross-layer architecture documentation (`docs/dev/`). Paths such as `docs/`, `patches/`, `scripts/`, `installer/`, and `manifests/` referenced in comments or READMEs belong to `gaokun-android`.
+- **[gaokun-android](https://github.com/gaokun3-dev/gaokun-android)**: `manifests/local_manifest_gaokun3.xml` (pins this repository and sibling repositories by commit), the BakaSU patch queue (`patches/`), kernel preparation and release scripts (`scripts/`), installers (`installer/`), and cross-layer architecture documentation (`docs/dev/`). Paths such as `docs/`, `patches/`, `scripts/`, `installer/`, and `manifests/` referenced in comments or READMEs belong to `gaokun-android`, except paths under `vendor/gaokun3-patches/` and those marked as crdroid-patches'.
+- **[crdroid-patches](https://github.com/gaokun3-dev/crdroid-patches)**: AOSP/crDroid patch queue (`vendor/gaokun3-patches`), the source-tree preparation script `scripts/prepare-tree.sh` and the fetch scripts for untracked build inputs. `crdroid-patches:patches/<project>/<NNNN>` refers to a patch there; a change outside this device tree that no device-tree mechanism can make goes there as a patch.
 - **[android_vendor_huawei_gaokun3](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)**: Proprietary firmware, sensor configs, Histen engine, mic-array weights, fingerprint TA/Goodix template, and the compiled DeepFilterNet3 and face QNN models (`vendor/huawei/gaokun3`), generated from [`proprietary-files.txt`](proprietary-files.txt) via [`extract-files.py`](extract-files.py) / [`setup-makefiles.py`](setup-makefiles.py).
 - **[gk3boot](https://github.com/gaokun3-dev/gk3boot)**: UEFI boot manager (`bootable/gk3boot` for `libgk3core` source builds; release binaries pinned in [`prebuilt-gk3boot/gk3boot.lock`](prebuilt-gk3boot/gk3boot.lock)).
 - **[libcamera](https://github.com/gaokun3-dev/libcamera)**: Forked libcamera with the `qcom-ife` pipeline/IPA and Soong build files (`external/libcamera`).
@@ -45,7 +46,7 @@ Keep changes in the repository where they belong:
     - `bash tests/fingerprint/test-offline.sh`
     - `bash tests/fingerprint/test-transport.sh` (Linux only)
   - Face HAL standalone host test: `c++ -std=c++17 face/Vision.cpp face/test_vision.cpp && ./a.out` (plus `m gaokun3-face-vision-test gaokun3-face-store-test` in a ROM tree).
-  - Documentation links: run `gaokun-android`'s `scripts/check-doc-links.py` from this repository root after adding, moving, or editing Markdown files.
+  - Documentation links: after adding, moving, or editing Markdown files, copy `gaokun-android`'s `scripts/check-doc-links.py` into this repository's root, run `python3 -I check-doc-links.py` there and delete the copy (the script checks the repository it is located in).
 
 ## 4. Licensing & NOTICE
 

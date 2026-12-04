@@ -156,30 +156,30 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml
 
 # 头戴耳机麦克风路由至hw:0,2（TX_CODEC_DMA_TX_3 -> MultiMedia3）：可插拔端口无法在策略XML指定address，
-# 由patches/android/hardware-interfaces/0007在StreamPrimary按设备类型读取此属性。
+# 由crdroid-patches:patches/hardware-interfaces/0007在StreamPrimary按设备类型读取此属性。
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.alsa.in_headset=CARD_0_DEV_2
 
-# 低延迟播放：播放块5ms（240帧）使AudioFlinger启用FastMixer，由patches/android/hardware-interfaces/0008读取。
+# 低延迟播放：播放块5ms（240帧）使AudioFlinger启用FastMixer，由crdroid-patches:patches/hardware-interfaces/0008读取。
 # 须与linux-patches:patches/audio/0008（q6apm-dai 240帧period步长）配套修改：内核为480帧步长时period仍会向上取整；
 # 若内核为240帧而此处为10ms（HAL单次写2个period、ALSA为3个period），存在断音风险。
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.out_latency_ms=5
 
-# 播放方向ALSA缓冲为3个period（3×240帧=15ms），录音保持默认4个，由patches/android/hardware-interfaces/0011读取。
+# 播放方向ALSA缓冲为3个period（3×240帧=15ms），录音保持默认4个，由crdroid-patches:patches/hardware-interfaces/0011读取。
 # 不可减至2个：DSP缺数据时扣留最后一个period且不报XRUN，会导致可听断音；若遇断音可先调回4。
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.out_period_count=3
 
-# 扬声器低音处理钩子（speakerfx/README.md）：经patches/android/hardware-interfaces/0009在写入ALSA前调用，
+# 扬声器低音处理钩子（speakerfx/README.md）：经crdroid-patches:patches/hardware-interfaces/0009在写入ALSA前调用，
 # 覆盖无法挂载会话音效的FAST轨；仅在扬声器增强开启且未使用Histen时生效。
-# 安装至/vendor/lib64/soundfx，因音频APEX链接器命名空间仅放行该目录（patches/android/hardware-interfaces/0005）。
+# 安装至/vendor/lib64/soundfx，因音频APEX链接器命名空间仅放行该目录（crdroid-patches:patches/hardware-interfaces/0005）。
 PRODUCT_PACKAGES += \
     libgaokunspeakerfx
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.playback_hook=/vendor/lib64/soundfx/libgaokunspeakerfx.so
 
-# 内置麦克风阵列采集钩子（micarray/README.md）：由patches/android/hardware-interfaces/0010调用，
+# 内置麦克风阵列采集钩子（micarray/README.md）：由crdroid-patches:patches/hardware-interfaces/0010调用，
 # 接管时ALSA开启四路采集并将顶部三麦波束成形为双声道（延迟30ms；UNPROCESSED、VOICE_PERFORMANCE直通）。
 # 四路采集依赖修改后的拓扑（micarray/tplg-four-channel-capture.py）及内核linux-patches:patches/audio/0006、0007；
 # 系数文件由vendor/huawei/gaokun3安装（见micarray/prebuilt/README.md）。
@@ -266,7 +266,7 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += \
     ro.surface_flinger.supports_background_blur=1
 
 # 广色域与HDR（docs/dev/display-color.md）：面板原生接近Display P3，内核在有工厂校准表时按连接器
-# Colorspace属性切换sRGB与P3（缺失校准表时自动退回sRGB）；force_p3_support由patches/android/drm-hwcomposer/0002读取。
+# Colorspace属性切换sRGB与P3（缺失校准表时自动退回sRGB）；force_p3_support由crdroid-patches:patches/drm-hwcomposer/0002读取。
 PRODUCT_SYSTEM_EXT_PROPERTIES += \
     ro.surface_flinger.has_wide_color_display=true
 PRODUCT_VENDOR_PROPERTIES += \
@@ -464,7 +464,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 #   - bluetooth.hfp.software_datapath.enabled：只由协议栈读取（蓝牙启动、HFP服务启动时与每次建立SCO时）。HFP会话用
 #     软件数据通路，所有编解码器的数据都走HCI（CVSD由芯片编解码，mSBC与LC3由协议栈编解码）；不设时协议栈
 #     按硬件offload建链，本机没有那条通路。
-# 还需要audio/bluetooth_audio_policy_configuration.xml的HFP端口和patches/android/hardware-interfaces/0012。
+# 还需要audio/bluetooth_audio_policy_configuration.xml的HFP端口和crdroid-patches:patches/hardware-interfaces/0012。
 PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.sco.managed_by_audio=true \
     bluetooth.hfp.software_datapath.enabled=true
@@ -581,7 +581,7 @@ PRODUCT_PACKAGES += \
 # 传感器栈（SLPI DSP SSC，详见docs/dev/sensors-ssc-protocol.md）：
 # 本机传感器（SH3001 IMU、TCS3701光感、铰链角等）挂在SLPI DSP上，由hexagonrpcd经FastRPC向DSP提供
 # 只读配置VFS（-R /vendor/etc/hexagonrpcd-root），DSP启动SSC后经QRTR服务400回传读数。
-# 依赖内核CONFIG_QCOM_FASTRPC=y、ueventd.gaokun3.rc的/dev/fastrpc-sdsp权限与patches/android/hexagonrpc/0001。
+# 依赖内核CONFIG_QCOM_FASTRPC=y、ueventd.gaokun3.rc的/dev/fastrpc-sdsp权限与crdroid-patches:patches/hexagonrpc/0001。
 PRODUCT_PACKAGES += \
     hexagonrpcd \
     hexagonrpcd-sdsp.rc
@@ -622,8 +622,8 @@ PRODUCT_COPY_FILES += \
 
 # 统一EFI启动入口gk3boot.efi（gk3boot仓库，检出于bootable/gk3boot）与可选fastboot执行端fastboot.img：
 # 随vendor下发，由OTA postinstall与boot_control HAL（boot_control/Gk3Boot.cpp）部署至ESP的
-# EFI/gk3boot/<version>/。二进制不入版本库，由scripts/fetch-gk3boot.py按prebuilt-gk3boot/gk3boot.lock
-# 从gk3boot的release下载（见prebuilt-gk3boot/README.md）；gk3boot.efi与version均存在时才打包安装。
+# EFI/gk3boot/<version>/。二进制不入版本库，由准备脚本（vendor/gaokun3-patches/scripts/fetch-gk3boot.py）
+# 按prebuilt-gk3boot/gk3boot.lock从gk3boot的release下载（见prebuilt-gk3boot/README.md）；gk3boot.efi与version均存在时才打包安装。
 GAOKUN3_GK3BOOT_EFI := $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.efi
 GAOKUN3_GK3BOOT_VER := $(LOCAL_PATH)/prebuilt-gk3boot/version
 GAOKUN3_GK3BOOT_FB  := $(LOCAL_PATH)/prebuilt-gk3boot/fastboot.img
@@ -631,7 +631,7 @@ ifneq ($(and $(wildcard $(GAOKUN3_GK3BOOT_EFI)),$(wildcard $(GAOKUN3_GK3BOOT_VER
 # 本目录里的产物须是gk3boot.lock钉住的版本：与bootable/gk3boot编出的libgk3core出自同一提交。
 GAOKUN3_GK3BOOT_LOCK_VER := $(shell sed -n 's/^version=//p' $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.lock)
 ifneq ($(shell head -n 1 $(GAOKUN3_GK3BOOT_VER)),$(GAOKUN3_GK3BOOT_LOCK_VER))
-$(error $(GAOKUN3_GK3BOOT_VER) is not $(GAOKUN3_GK3BOOT_LOCK_VER) from prebuilt-gk3boot/gk3boot.lock: run gaokun-android's scripts/prepare-tree.sh)
+$(error $(GAOKUN3_GK3BOOT_VER) is not $(GAOKUN3_GK3BOOT_LOCK_VER) from prebuilt-gk3boot/gk3boot.lock: run vendor/gaokun3-patches/scripts/prepare-tree.sh)
 endif
 # recovery放在boot里（BoardConfig.mk的BOARD_USES_RECOVERY_AS_BOOT）：认不得这种结构的gk3boot.efi不会加
 # androidboot.force_normal_boot=1，经它的每次正常启动都会进入recovery。二进制里没有这个参数名就停止构建。
@@ -686,7 +686,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 #   - encode_concurrent_instances>1还必须包含linux-patches:patches/iommu/0002与linux-patches:patches/iris/0030：
 #     缺少iris/0030时ARP固定于同一IOVA，第二路编码开流失败。内容保护范围由主线iris驱动在探测时保留
 #     （200473c198，Linux 7.4已包含），多并发时内部缓冲不会落入该范围。
-# Codec2侧依赖patches/android/v4l2-codec2/0008（输入块CPU读权限及RGB转NV12）与0009（HEVC编码组件），
+# Codec2侧依赖crdroid-patches:patches/v4l2-codec2/0008（输入块CPU读权限及RGB转NV12）与0009（HEVC编码组件），
 # 且需与media_codecs_c2.xml中的<Encoders>条目保持一致。
 # encode_concurrent_instances=3（AVC与HEVC共用，内核共8个ARP槽位）：超限时MediaCodec优先经资源管理器
 # 回收低优先级进程的硬件编解码器，无法回收时再回退c2.android.*软编。
@@ -696,7 +696,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.v4l2_codec2.encode_concurrent_instances=3
 
 # Codec2内存池掩码：启用BLOB（第19位，本机无/dev/ion）与GRALLOC（第17位，避免字节缓冲解码器在
-# VideoFramePool中耗尽缓冲，见patches/android/v4l2-codec2/0006）。
+# VideoFramePool中耗尽缓冲，见crdroid-patches:patches/v4l2-codec2/0006）。
 PRODUCT_VENDOR_PROPERTIES += \
     debug.stagefright.c2-poolmask=0xfe0000
 

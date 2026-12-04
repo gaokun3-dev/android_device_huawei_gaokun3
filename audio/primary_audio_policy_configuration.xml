@@ -76,7 +76,7 @@
 
         <devicePort tagName="Built-In Mic" type="AUDIO_DEVICE_IN_BUILTIN_MIC" address="bottom CARD_0_DEV_3" role="source">
         </devicePort>
-        <!-- 耳机麦为可插拔端口，同样不声明address；依赖patches/android/hardware-interfaces/0007
+        <!-- 耳机麦为可插拔端口，同样不声明address；依赖crdroid-patches:patches/hardware-interfaces/0007
              与属性ro.vendor.audio.primary.alsa.in_headset=CARD_0_DEV_2回退至hw:0,2
              （TX_CODEC_DMA_TX_3 → MultiMedia3），避免落到仅支持放音的hw:0,0。
              TX混音器路由由audio-route.sh开机配置；仅带麦耳机（BIT_HEADSET）触发连接，

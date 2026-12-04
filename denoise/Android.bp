@@ -4,7 +4,7 @@
 // Built here: the service (service/, Apache-2.0, so that it may load the proprietary QNN libraries
 // although the ROM as a whole is GPL-3.0) and the FastRPC user library it talks to the CDSP with,
 // from github.com/qualcomm/fastrpc (BSD-3-Clause). Neither the FastRPC sources nor the QNN headers
-// are in this repository: scripts/fetch-denoise-blobs.py puts them into prebuilt/ (git-ignored)
+// are in this repository: crdroid-patches' scripts/fetch-denoise-blobs.py puts them into prebuilt/ (git-ignored)
 // before every build, together with the QNN runtime and the CDSP files device.mk copies.
 //
 // Not yet verified in a full ROM build; previously built with the NDK and tested on-device

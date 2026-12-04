@@ -14,7 +14,7 @@ APK从fcitx5-android项目的GitHub Release获取（使用上游项目自身签�
 下载与校验（`--check`只核对已有的文件）：
 
 ```sh
-python3 <gaokun-android>/scripts/fetch-fcitx5.py <crDroid源码树>/device/huawei/gaokun3/prebuilt-apps/fcitx5
+python3 vendor/gaokun3-patches/scripts/fetch-fcitx5.py device/huawei/gaokun3/prebuilt-apps/fcitx5   # 在源码树根目录运行
 ```
 
-构建：APK存在时自动打包进`product`分区（`device.mk`，`wildcard`）；设`GAOKUN3_WITH_FCITX5=false`可显式跳过。gaokun-android的`scripts/prepare-tree.sh`在准备源码树时下载并校验sha256。升级版本时同步更新上表、`.sha256`、`scripts/fetch-fcitx5.py`中的地址与校验值以及`NOTICE`中的源码链接。
+构建：APK存在时自动打包进`product`分区（`device.mk`，`wildcard`）；设`GAOKUN3_WITH_FCITX5=false`可显式跳过。准备脚本（`vendor/gaokun3-patches/scripts/prepare-tree.sh`）在准备源码树时下载并校验sha256。升级版本时同步更新上表、`.sha256`、crdroid-patches仓库中`scripts/fetch-fcitx5.py`的地址与校验值以及`NOTICE`中的源码链接。

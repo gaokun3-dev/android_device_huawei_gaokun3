@@ -31,7 +31,7 @@ ifeq ($(GAOKUN3_DEV_BUILD),1)
 WITH_ADB_INSECURE := true
 
 # 在system_ext覆盖ro.debuggable=1：crDroid在gen_build_prop.py中将非eng构建的/system/build.prop
-# 固定写为ro.debuggable=0、ro.adb.secure=1（构建指纹由patches/android/build-make/0001对齐）。
+# 固定写为ro.debuggable=0、ro.adb.secure=1（构建指纹由crdroid-patches:patches/build-make/0001对齐）。
 # init按system -> system_ext -> vendor -> odm -> product顺序加载且后者覆盖前者；/vendor使用
 # vendor_init上下文，无权设置system属性会被静默拒绝，因此须由system_ext（init上下文）写入。
 # 同时build/make/tools/post_process_props.py见到ro.debuggable=1会自动补充persist.sys.usb.config=adb。
@@ -92,7 +92,7 @@ $(call inherit-product-if-exists, vendor/gapps/arm64/arm64-vendor.mk)
 # 说明：不能在此使用filter-out从PRODUCT_PACKAGES剔除SetupWizard或libjni_latinimegoogle
 # （AOSP会按产品继承图重新汇总PRODUCT_PACKAGES，中途过滤无效）。
 # 剔除Google SetupWizard（避免无Google网络时无法完成初始化向导，保留LineageSetupWizard）与
-# 与LatinIME重名的libjni_latinimegoogle由patches/android/vendor-gapps/0001在源头完成。
+# 与LatinIME重名的libjni_latinimegoogle由crdroid-patches:patches/vendor-gapps/0001在源头完成。
 
 # 启用动态分区（super）。此项为product变量，须在此处而非BoardConfig.mk设置。
 PRODUCT_USE_DYNAMIC_PARTITIONS := true

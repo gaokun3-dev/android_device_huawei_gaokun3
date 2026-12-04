@@ -138,12 +138,12 @@ TA SHA256：`b081543c7b6ae4360969007836747601e8c48ec48a8335a5479e45ec0e34355a`�
 模板SHA256：`273537378e759cc19b829c6c5a3b5226da603b55f96be6bcdf9a2e66c6c26725`。
 含有TA的原交接ZIP同样不入库。
 
-这两份随vendor仓库同步：gaokun-android的`scripts/prepare-tree.sh`核对源码树中的vendor仓库在local manifest钉住的提交上，
+这两份随vendor仓库同步：准备脚本（crdroid-patches的`scripts/prepare-tree.sh`）核对源码树中的vendor仓库在local manifest钉住的提交上，
 内核已放入`prebuilt-boot/`时还从`vmlinuz.efi`嵌入的配置确认`CONFIG_GAOKUN3_FPCMD=y`。在已经具备完整crDroid编译环境的构建机上：
 
 ```sh
 # 在crDroid源码目录中，repo sync之后：
-bash <gaokun-android>/scripts/prepare-tree.sh .
+bash vendor/gaokun3-patches/scripts/prepare-tree.sh .
 source build/envsetup.sh
 lunch lineage_gaokun3-cp2a-userdebug
 m android.hardware.biometrics.fingerprint-service.gaokun3 selinux_policy
@@ -151,7 +151,7 @@ m android.hardware.biometrics.fingerprint-service.gaokun3 selinux_policy
 ```
 
 TA或Goodix模板缺失、哈希不符时，fingerprint.mk直接报错。内核不带驱动时Android构建本身不会失败，
-由上面的准备脚本和`scripts/release.sh`对`boot.img`的检查拦下。
+由上面的准备脚本和gaokun-android的`scripts/release.sh`对`boot.img`的检查拦下。
 新增节点标签和ueventd权限为system:system 0600；SELinux仅允许指纹HAL访问。
 GPIO chip固定核对`f100000.pinctrl`/230 lines，使用line 185，输出加上拉，
 读回确认高10ms→低后等待400ms，并在TA使用期间持有GPIO。成功shutdown后

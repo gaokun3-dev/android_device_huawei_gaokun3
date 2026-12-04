@@ -29,7 +29,7 @@
       Wi-Fi MAC配置（资源定义于ServiceWifiResources config.xml的WifiCustomization）：
       - config_wifi_connected_mac_randomization_supported保持false：开启后会立即激活既有已保存网络中
         遗留的每次连接随机化配置，在具备安全迁移前暂不启用；关闭时所有网络均使用由SoC序列号派生的稳定设备MAC
-        （patches/android/hardware-interfaces/0013与bin/gaokun3-wlan-ap.sh）。
+        （crdroid-patches:patches/hardware-interfaces/0013与bin/gaokun3-wlan-ap.sh）。
       - config_wifiSaveFactoryMacToWifiConfigStore设为false：禁止ClientModeImpl将首次读取的出厂MAC缓存至
         WifiSettingsConfigStore，避免旧系统缓存的固件随机MAC（00:03:7f:12:xx:xx）屏蔽HAL返回的稳定派生MAC。
     -->

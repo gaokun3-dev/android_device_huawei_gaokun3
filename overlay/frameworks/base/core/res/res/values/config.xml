@@ -50,7 +50,7 @@
 
     <!--
       桌面模式：内屏可以承载桌面，默认为触屏优先（平板模式），用户在Parts的“桌面模式”
-      开关中切换为桌面优先（patches/android/frameworks-base/0012）。
+      开关中切换为桌面优先（crdroid-patches:patches/frameworks-base/0012）。
 
       config_isDesktopModeSupported与config_canInternalDisplayHostDesktops由vendor/lineage
       的overlay（overlay/common与overlay/tablet）设为true，这里不声明。这棵树中

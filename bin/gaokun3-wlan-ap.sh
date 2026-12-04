@@ -23,7 +23,7 @@ while [ ! -e /sys/class/net/wlan0 ]; do
 done
 
 # 为wlan0设置由SoC序列号派生的稳定MAC地址：
-# patches/android/hardware-interfaces/0013仅修改HAL上报的出厂MAC（ETHTOOL_GPERMADDR）；当
+# crdroid-patches:patches/hardware-interfaces/0013仅修改HAL上报的出厂MAC（ETHTOOL_GPERMADDR）；当
 # config_wifi_connected_mac_randomization_supported=false（rro/Gaokun3WifiOverlay）时框架连接前不改写
 # 接口地址，wlan0会保留固件随机分配的00:03:7f:12:xx:xx。因此在接口up前直接写入同一派生值（若已up则跳过以免断网）。
 # gaokun3_stable_mac <接口名> <序列号>与HAL的gaokun3StableMac算法一致：对"gaokun3-wifi-mac:<接口名>:<序列号>"

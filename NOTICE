@@ -61,7 +61,7 @@ own terms, as marked in their SPDX headers and local license/notice files.
       below; DeepFilterNet is **MIT OR Apache-2.0** (Copyright (c) 2021 Hendrik
       Schröter; see LICENSE-MIT and LICENSE-APACHE). The FastRPC user library
       (github.com/qualcomm/fastrpc, **BSD-3-Clause**), the QNN runtime and
-      headers, and the CDSP files are NOT in this repository: gaokun-android's
+      headers, and the CDSP files are NOT in this repository: crdroid-patches'
       scripts/fetch-denoise-blobs.py fetches them at build time
       (denoise/prebuilt/README.md).
 * Binary files for this device (Huawei .mbn / .jsn / audioreach topology
@@ -78,6 +78,6 @@ own terms, as marked in their SPDX headers and local license/notice files.
   effects/prebuilt/README.md, micarray/prebuilt/README.md,
   denoise/model/README.md, and face/prebuilt/README.md.
 * fcitx5-android (prebuilt-apps/fcitx5/): the APK is NOT contained in this
-  repository; gaokun-android's scripts/fetch-fcitx5.py downloads the
+  repository; crdroid-patches' scripts/fetch-fcitx5.py downloads the
   project's own signed release build (GNU Lesser General Public License v2.1,
   https://github.com/fcitx5-android/fcitx5-android/tree/0.1.3).

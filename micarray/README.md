@@ -22,7 +22,7 @@ Huawei MateBook E Go（gaokun3）配备四颗数字麦克风（`DMIC0`–`DMIC3`
 
 | 文件 / 补丁 | 职责说明 |
 |---|---|
-| `patches/android/hardware-interfaces/0010-audio-aidl-primary-capture-hook.patch`（及`crdroid-tree-fixes.py`） | 在`StreamPrimary`采集侧引入厂商钩子：按`ro.vendor.audio.primary.capture_hook`加载库，由钩子决定ALSA采集声道数、转换PCM数据块、接收音源变更通知并修正采集时间戳延迟 |
+| `crdroid-patches:patches/hardware-interfaces/0010-audio-aidl-primary-capture-hook.patch`（及`crdroid-tree-fixes.py`） | 在`StreamPrimary`采集侧引入厂商钩子：按`ro.vendor.audio.primary.capture_hook`加载库，由钩子决定ALSA采集声道数、转换PCM数据块、接收音源变更通知并修正采集时间戳延迟 |
 | `micarray.cpp`（`libgaokunmicarray.so`） | 钩子主入口：识别内置麦克风PCM、按音源切换处理模式、动态配置VA混音器、串联AEC3与NPU降噪客户端。安装于`/vendor/lib64/soundfx/` |
 | `beamformer.{h,cpp}` | 48 kHz频域重叠相加（STFT）固定波束成形实现 |
 | `echo_canceller.{h,cpp}`、`echo_reference_reader.{h,cpp}` | 语音通话WebRTC AEC3回声消除与扬声器参考信号环形缓冲读取 |

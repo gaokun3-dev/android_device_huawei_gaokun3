@@ -21,12 +21,12 @@
 !/prebuilt-boot/README.md
 
 # 统一启动入口gk3boot.efi与执行端fastboot.img（gk3boot仓库的release），只放行README.md与钉住版本的
-# gk3boot.lock；由gaokun-android的scripts/fetch-gk3boot.py下载。
+# gk3boot.lock；由crdroid-patches的scripts/fetch-gk3boot.py下载。
 /prebuilt-gk3boot/**
 !/prebuilt-gk3boot/README.md
 !/prebuilt-gk3boot/gk3boot.lock
 
-# 麦克风降噪服务所需的高通文件（QNN运行库、头文件、CDSP外壳），由gaokun-android的
+# 麦克风降噪服务所需的高通文件（QNN运行库、头文件、CDSP外壳），由crdroid-patches的
 # scripts/fetch-denoise-blobs.py获取，见denoise/prebuilt/README.md。
 /denoise/prebuilt/**
 !/denoise/prebuilt/README.md
