@@ -4,8 +4,9 @@
  *
  * The EC's UCSI gives the partner's presence, the power direction and PD, but
  * not its data role: it reports partner type UFP for everything. So UCSI
- * leaves usb_0's role switch alone (linux-patches:patches/ec-usb/0013), and the role comes from
- * electrical facts.
+ * leaves usb_0's role switch alone
+ * (linux-patches:flavors/android/patches/ec-usb/0013), and the role comes
+ * from electrical facts.
  *   - We supply power: the partner can only be a device (a USB drive, a
  *     keyboard, an unpowered hub). Switch to host at once.
  *   - We take power: a computer, a powered dock or hub, or a charger. That

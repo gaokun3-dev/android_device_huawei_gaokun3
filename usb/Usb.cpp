@@ -9,8 +9,9 @@
  * controlled by", "Use USB for") and MTP/PTP. The framework only creates it
  * when /sys/class/android_usb exists, and takes the gadget's connection state
  * from android0/state and its uevents, which Android kernels send from their
- * configfs gadget. linux-patches:patches/ec-usb/0015 adds that class with a writable state; this
- * HAL writes it (GadgetState), as the UDC state alone does not show an unplug.
+ * configfs gadget. linux-patches:flavors/android/patches/ec-usb/0015 adds
+ * that class with a writable state; this HAL writes it (GadgetState), as the
+ * UDC state alone does not show an unplug.
  * On a kernel without the class, it sets vendor.gaokun3.usb.no_android_usb,
  * and init.gaokun3.usb.rc puts adb in sys.usb.config itself, since the
  * framework then creates no UsbDeviceManager.
@@ -190,7 +191,9 @@ class Usb : public BnUsb {
         // Without the class the framework has no UsbDeviceManager to put adb
         // in sys.usb.config; init.gaokun3.usb.rc then does.
         if (!HasGadgetState()) {
-            LOGW("no android_usb class (a kernel without linux-patches:patches/ec-usb/0015): %s=1", kNoAndroidUsb);
+            LOGW("no android_usb class (a kernel without "
+                 "linux-patches:flavors/android/patches/ec-usb/0015): %s=1",
+                 kNoAndroidUsb);
             SetProp(kNoAndroidUsb, "1");
         }
         // An earlier instance may have died holding the wakelock; it is

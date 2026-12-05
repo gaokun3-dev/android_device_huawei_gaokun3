@@ -33,7 +33,7 @@
 /dev/gk3_pen              0660   system     system
 
 # USB端口HAL（usb/，user system）所需节点：切换port0数据角色（role）、拔线后重置UDC连接（soft_connect）、
-# 以及向UsbDeviceManager上报gadget状态（linux-patches:patches/ec-usb/0015的android_usb类）。
+# 以及向UsbDeviceManager上报gadget状态（linux-patches:flavors/android/patches/ec-usb/0015的android_usb类）。
 # 切回device模式重新创建UDC时，ueventd会在HandleUevent中经FixupSysPermissions重新应用soft_connect权限。
 /sys/class/usb_role/a600000.usb-role-switch   role           0664   root   system
 /sys/class/udc/a600000.usb                    soft_connect   0220   root   system

@@ -13,7 +13,7 @@ constexpr char kUdcState[] = "/sys/class/udc/a600000.usb/state";
 constexpr char kAdapterName[] = "gaokun-ec-adapter";
 
 // The gadget's connection state for Android's UsbDeviceManager, in the
-// android_usb class that linux-patches:patches/ec-usb/0015 adds.
+// android_usb class that linux-patches:flavors/android/patches/ec-usb/0015 adds.
 constexpr char kGadgetState[] = "/sys/class/android_usb/android0/state";
 
 // Set to 1 when that class is missing: init.gaokun3.usb.rc then puts adb in

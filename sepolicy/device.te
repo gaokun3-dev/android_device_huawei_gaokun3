@@ -18,7 +18,7 @@ type gaokun3_firmware_file, vendor_file_type, file_type;
 # NVMe块队列参数（queue/discard_max_bytes）：init可写sysfs白名单不含通用sysfs或块队列类型，独立标注供init.te授权。
 type gaokun3_sysfs_disk_queue, fs_type, sysfs_type;
 
-# Kernel release reported to apps (linux-patches:patches/core/0008): init.gaokun3.rc writes it during boot.
+# Kernel release reported to apps (linux-patches:flavors/android/patches/core/0008): init.gaokun3.rc writes it during boot.
 # The rule is in sepolicy/vendor_init.te.
 type gaokun3_proc_app_osrelease, fs_type, proc_type;
 

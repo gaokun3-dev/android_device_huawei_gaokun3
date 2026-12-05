@@ -1,6 +1,6 @@
 # 指纹HAL随镜像构建，服务报告STRONG（见README.md）。
 # TA和Goodix配置模板是专有二进制，由vendor/huawei/gaokun3安装；这里再核对一遍，缺失或哈希不符时构建直接失败。
-# Android构建不检查内核：CONFIG_GAOKUN3_FPCMD由linux-patches的config/kernel-config-android.sh
+# Android构建不检查内核：CONFIG_GAOKUN3_FPCMD由linux-patches的flavors/android/config/kernel-config-android.sh
 # 打开，准备脚本（vendor/gaokun3-patches/scripts/prepare-tree.sh）和gaokun-android的scripts/release.sh确认内核镜像带着它。
 GAOKUN3_FP_TA := $(GAOKUN3_PROPRIETARY)/firmware/fingerpr.mbn
 ifeq ($(wildcard $(GAOKUN3_FP_TA)),)

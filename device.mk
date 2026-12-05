@@ -66,15 +66,15 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
 
 # USB端口HAL（usb/）：向UsbPortManager上报port0状态并切换数据角色，主机枚举期间持wakelock阻止休眠，
-# 并经linux-patches:patches/ec-usb/0015的android_usb类向UsbDeviceManager上报连接状态。
+# 并经linux-patches:flavors/android/patches/ec-usb/0015的android_usb类向UsbDeviceManager上报连接状态。
 # 权限见ueventd.gaokun3.rc与sepolicy/hal_usb_default.te。
 PRODUCT_PACKAGES += \
     android.hardware.usb-service.gaokun3
 
 # 内存：zram交换空间
 # 开机完成后由mmd（system/memory/mmd）将zram0配置为默认大小的交换空间（物理内存的一半，为压缩前容量上限，
-# 压缩数据按需占用内存）。内核ZRAM与LZ4支持在linux-patches的config/kernel-config-android.sh中启用；以下属性的SELinux类型
-# 允许vendor设置，mmd_setup策略由system/sepolicy提供。
+# 压缩数据按需占用内存）。内核ZRAM与LZ4支持在linux-patches的flavors/android/config/kernel-config-android.sh
+# 中启用；以下属性的SELinux类型允许vendor设置，mmd_setup策略由system/sepolicy提供。
 # 无交换空间时，CachedAppOptimizer（am compact system）仅能回收文件页，会导致SurfaceFlinger、audioserver
 # 与音频HAL的代码页反复被逐出并重新读回，引发画面剧烈掉帧与扬声器爆音；启用zram后可回收匿名页以避免代码页抖动。
 PRODUCT_VENDOR_PROPERTIES += \
@@ -762,8 +762,9 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += \
     persist.sys.gaokun3.perf_mode=balanced \
     persist.sys.gaokun3.perf_mode_auto=1
 
-# Kernel release reported to apps (linux-patches:patches/core/0008), changed in Settings -> System. init hands it
-# to the kernel before zygote starts; everything that is not an app keeps the real release.
+# Kernel release reported to apps (linux-patches:flavors/android/patches/core/0008), changed in
+# Settings -> System. init hands it to the kernel before zygote starts; everything that is not an
+# app keeps the real release.
 # Some environment checks accept only 4.x to 6.x. Placed in system_ext for the same reason as touch_mode above.
 PRODUCT_SYSTEM_EXT_PROPERTIES += \
     persist.sys.gaokun3.app_kernel_custom=1 \
