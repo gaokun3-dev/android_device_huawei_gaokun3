@@ -6,7 +6,8 @@
 
 | 仓库 | 内容 |
 | --- | --- |
-| [gaokun-android](https://github.com/gaokun3-dev/gaokun-android) | local manifest（按提交钉住本仓库及下列各仓库）、内核准备脚本、安装器与文档 |
+| [gaokun-android](https://github.com/gaokun3-dev/gaokun-android) | local manifest（按提交钉住本仓库及下列各仓库）、内核准备脚本与文档 |
+| [installer](https://github.com/gaokun3-dev/installer) | Live安装器与Windows安装器。OTA postinstall脚本与`boot_control` HAL沿用安装器写入的ESP布局 |
 | [crdroid-patches](https://github.com/gaokun3-dev/crdroid-patches) | AOSP与crDroid项目的补丁队列、准备源码树的`scripts/prepare-tree.sh`与下载构建输入的脚本，位于`vendor/gaokun3-patches` |
 | [android_vendor_huawei_gaokun3](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3) | 专有二进制文件，位于`vendor/huawei/gaokun3`，清单见[`proprietary-files.txt`](proprietary-files.txt) |
 | [gk3boot](https://github.com/gaokun3-dev/gk3boot) | 统一启动入口，源码位于`bootable/gk3boot`，二进制按[`prebuilt-gk3boot/gk3boot.lock`](prebuilt-gk3boot/gk3boot.lock)从release下载 |
@@ -14,7 +15,7 @@
 | [mesa](https://github.com/gaokun3-dev/mesa) | 构建`vulkan.freedreno`的Mesa（Turnip的修正、meson2hermetic配置与生成的`Android.bp`），位于`external/mesa3d` |
 | [linux-patches](https://github.com/gaokun3-dev/linux-patches) | 内核补丁队列与配置脚本 |
 
-本仓库注释与文档中提到的`docs/`、`patches/`、`scripts/`、`installer/`、`manifests/`等路径均指gaokun-android仓库（`vendor/gaokun3-patches/`下的路径与注明crdroid-patches的除外）；`crdroid-patches:patches/<目录>/<编号>`指crdroid-patches仓库中的补丁，`linux-patches:patches/<子系统>/<编号>`指linux-patches仓库中的补丁。
+本仓库注释与文档中提到的`docs/`、`patches/`、`scripts/`、`manifests/`等路径均指gaokun-android仓库（`vendor/gaokun3-patches/`下的路径与注明crdroid-patches的除外），`installer/`下的路径指installer仓库；`crdroid-patches:patches/<目录>/<编号>`指crdroid-patches仓库中的补丁，`linux-patches:patches/<子系统>/<编号>`指linux-patches仓库中的补丁。
 
 ## 目录结构
 
