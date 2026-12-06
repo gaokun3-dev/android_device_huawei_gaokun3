@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 预装的互传应用CatShare的分享入口。 -->
+    <string-array name="config_chooserDefaultPinnedComponents" translatable="false">
+        <item>moe.reimu.catshare/.ShareActivity</item>
+    </string-array>
+</resources>

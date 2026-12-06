@@ -786,10 +786,12 @@ endif
 
 # 互传应用CatShare（prebuilt-apps/catshare/Android.mk，APK不入版本库，存在时自动预装；
 # 传GAOKUN3_WITH_CATSHARE=false可显式禁用）。特权权限白名单必须与APK一同安装，否则系统无法完成启动。
+# Gaokun3IntentResolverOverlay使其在分享界面中默认固定，与用户固定的应用一起排在“附近分享”之后。
 ifneq ($(GAOKUN3_WITH_CATSHARE),false)
 ifneq ($(wildcard $(LOCAL_PATH)/prebuilt-apps/catshare/CatShare.apk),)
 PRODUCT_PACKAGES += \
-    CatShare
+    CatShare \
+    Gaokun3IntentResolverOverlay
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt-apps/catshare/privapp-permissions-catshare.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-catshare.xml \
     $(LOCAL_PATH)/prebuilt-apps/catshare/default-permissions-catshare.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/default-permissions/default-permissions-catshare.xml

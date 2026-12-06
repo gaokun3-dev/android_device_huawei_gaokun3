@@ -34,6 +34,7 @@ shasum -a 256 -c CatShare.apk.sha256
 - APK存在时，`device.mk`把它作为特权应用安装到`product`分区（`/product/priv-app/CatShare`），设`GAOKUN3_WITH_CATSHARE=false`可显式跳过。构建机上由`scripts/sync-device-tree.sh`同步并校验sha256。
 - `privapp-permissions-catshare.xml`授予`LOCAL_MAC_ADDRESS`。发送时CatShare须向接收端提供本机的P2P设备地址，框架只对持有此权限的应用返回真实地址。本机`ro.control_privapp_permissions=enforce`，白名单缺失时系统无法完成启动，因此`device.mk`只在APK存在时一并安装两个XML。
 - `default-permissions-catshare.xml`预先授予蓝牙扫描、广播、连接、附近设备与通知权限，使其无需逐项确认即可使用。
+- [`rro/Gaokun3IntentResolverOverlay`](../../rro/Gaokun3IntentResolverOverlay/Android.bp)在分享界面中默认固定CatShare，使其与用户固定的应用一起排在“附近分享”（Quick Share）之后、其余应用之前，所需的配置项由[`patches/android/packages-modules-intentresolver/`](../../../../../patches/android/packages-modules-intentresolver/)加入。用户可在分享界面中长按取消固定。
 
 ## 限制
 

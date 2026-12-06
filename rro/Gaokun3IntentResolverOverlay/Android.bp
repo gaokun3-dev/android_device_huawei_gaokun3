@@ -1,0 +1,11 @@
+// 分享界面（IntentResolver）运行时overlay：将预装的CatShare默认固定。固定的应用排在“附近分享”（Quick Share）
+// 之后、其余应用之前，多个固定的应用之间按名称排序。随CatShare一并安装（device.mk）。
+//
+// config_chooserDefaultPinnedComponents由patches/android/packages-modules-intentresolver/0001加入并登记为
+// overlayable（策略含vendor）。列表中的组件在用户未作选择时视为已固定；用户取消固定后记为false，不再恢复。
+runtime_resource_overlay {
+    name: "Gaokun3IntentResolverOverlay",
+    resource_dirs: ["res"],
+    vendor: true,
+    sdk_version: "current",
+}
