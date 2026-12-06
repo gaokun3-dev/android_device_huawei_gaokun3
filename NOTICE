@@ -81,3 +81,8 @@ own terms, as marked in their SPDX headers and local license/notice files.
   repository; crdroid-patches' scripts/fetch-fcitx5.py downloads the
   project's own signed release build (GNU Lesser General Public License v2.1,
   https://github.com/fcitx5-android/fcitx5-android/tree/0.1.3).
+* CatShare (prebuilt-apps/catshare/): the APK is NOT contained in this
+  repository; crdroid-patches' scripts/fetch-catshare.py downloads the
+  release built from https://github.com/gaokun3-dev/CatShare/tree/v1.6-gk3.1
+  and signed with the AOSP test key (MIT License, Copyright 2025 Midori
+  Kochiya, upstream https://github.com/kmod-midori/CatShare).
