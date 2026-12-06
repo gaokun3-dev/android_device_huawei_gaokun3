@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CatShare发送时通过WifiP2pManager.requestDeviceInfo()读取本机P2P设备地址，框架只对持有
+     LOCAL_MAC_ADDRESS的应用返回真实地址。ro.control_privapp_permissions=enforce时，特权应用申请的
+     特权权限必须在此列出，否则系统无法完成启动，因此本文件须与APK一同安装。 -->
+<permissions>
+    <privapp-permissions package="moe.reimu.catshare">
+        <permission name="android.permission.LOCAL_MAC_ADDRESS"/>
+    </privapp-permissions>
+</permissions>

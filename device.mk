@@ -783,6 +783,18 @@ PRODUCT_PACKAGES += \
     Fcitx5Android
 endif
 endif
+
+# 互传应用CatShare（prebuilt-apps/catshare/Android.mk，APK不入版本库，存在时自动预装；
+# 传GAOKUN3_WITH_CATSHARE=false可显式禁用）。特权权限白名单必须与APK一同安装，否则系统无法完成启动。
+ifneq ($(GAOKUN3_WITH_CATSHARE),false)
+ifneq ($(wildcard $(LOCAL_PATH)/prebuilt-apps/catshare/CatShare.apk),)
+PRODUCT_PACKAGES += \
+    CatShare
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilt-apps/catshare/privapp-permissions-catshare.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-catshare.xml \
+    $(LOCAL_PATH)/prebuilt-apps/catshare/default-permissions-catshare.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/default-permissions/default-permissions-catshare.xml
+endif
+endif
 # 指纹HAL、TA与Goodix配置模板，见fingerprint/README.md。
 include $(LOCAL_PATH)/fingerprint/fingerprint.mk
 # 人脸HAL与人脸特性，见face/README.md；模型由vendor仓库安装。
