@@ -23,6 +23,7 @@ public class BootReceiver extends BroadcastReceiver {
         }
         RotationLockMigration.apply(context);
         LidBehaviorDefault.apply(context);
+        GoogleAppSpoofDefault.apply(context);
         context.startService(new Intent(context, UsbPortNotifier.class));
         context.startService(new Intent(context, StylusNotifier.class));
         context.startService(new Intent(context, BootEntryNotifier.class));

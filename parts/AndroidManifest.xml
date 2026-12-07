@@ -19,9 +19,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 启动选项的“重启到Windows”与“重启到引导菜单”调用PowerManager.reboot；REBOOT为signature权限，由平台签名授予。 -->
     <uses-permission android:name="android.permission.REBOOT" />
-    <!-- LidBehaviorDefault writes Settings.Global.LID_BEHAVIOR. -->
+    <!-- LidBehaviorDefault写入Settings.Global.LID_BEHAVIOR；GoogleAppSpoofDefault写入crDroid游戏伪装配置（Settings.Secure）。 -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <!-- 平行视界：读取并设置兼容框架的按应用覆盖，切换后结束该应用的进程。 -->
+    <!-- 平行视界：读取并设置兼容框架的按应用覆盖，切换后结束该应用的进程（KILL_UID）。
+         GoogleAppSpoofDefault写入游戏伪装配置后也用KILL_UID结束Google应用的进程。 -->
     <uses-permission android:name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
     <uses-permission android:name="android.permission.LOG_COMPAT_CHANGE" />
     <uses-permission android:name="android.permission.OVERRIDE_COMPAT_CHANGE_CONFIG_ON_RELEASE_BUILD" />
