@@ -1,8 +1,11 @@
 # EC充电上限HAL（vendor.lineage.health IChargingControl），以system权限运行。
+# 截止时间方式的唤醒定时器需要WAKE_ALARM（CLOCK_BOOTTIME_ALARM）与BLOCK_SUSPEND（EPOLLWAKEUP），
+# 与AOSP health HAL（android.hardware.health-service.example.rc）相同。
 service vendor.lineage_health-gaokun3 /vendor/bin/hw/vendor.lineage.health-service.gaokun3
     class hal
     user system
     group system
+    capabilities WAKE_ALARM BLOCK_SUSPEND
 
 # 将EC充电控制节点（默认0644 root:root）授权给system；路径中间符号链接由lchown正常解析。
 # SELinux标签为sysfs_batteryinfo（sepolicy/genfs_contexts），vendor_init具备setattr权限；

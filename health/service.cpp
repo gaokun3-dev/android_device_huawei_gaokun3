@@ -19,10 +19,11 @@ using ::aidl::vendor::lineage::health::ChargingControl;
 int main() {
     ABinderProcess_setThreadPoolMaxThreadCount(0);
     std::shared_ptr<ChargingControl> cc = ndk::SharedRefBase::make<ChargingControl>();
+    cc->StartTimer();
 
     const std::string instance = std::string() + ChargingControl::descriptor + "/default";
     binder_status_t status = AServiceManager_addService(cc->asBinder().get(), instance.c_str());
-    CHECK_EQ(status, STATUS_OK) << "注册 " << instance << " 失败";
+    CHECK_EQ(status, STATUS_OK) << "Failed to register " << instance;
 
     ABinderProcess_joinThreadPool();
     return EXIT_FAILURE;  // should not reach

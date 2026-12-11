@@ -727,7 +727,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     gk3pend
 
-# EC充电上限HAL（vendor.lineage.health的IChargingControl，仅报LIMIT模式，对应“设置 -> 电池 -> 充电控制”；
+# EC充电上限HAL（vendor.lineage.health的IChargingControl，报LIMIT与DEADLINE模式，对应“设置 -> 电池 -> 充电控制”；
 # 详见health/ChargingControl.cpp）。
 PRODUCT_PACKAGES += \
     vendor.lineage.health-service.gaokun3

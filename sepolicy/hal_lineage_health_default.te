@@ -5,3 +5,8 @@
 # 核心策略对sysfs_batteryinfo的neverallow仅约束coredomain，本域为vendor域。
 allow hal_lineage_health_default sysfs_batteryinfo:dir search;
 allow hal_lineage_health_default sysfs_batteryinfo:file rw_file_perms;
+
+# 截止时间方式的唤醒定时器：timerfd使用CLOCK_BOOTTIME_ALARM（wake_alarm），经EPOLLWAKEUP登记
+# 以在处理完成前阻止休眠（block_suspend）；与AOSP hal_health_server的wake_alarm及wakelock_use中的
+# block_suspend相同。
+allow hal_lineage_health_default self:capability2 { wake_alarm block_suspend };
