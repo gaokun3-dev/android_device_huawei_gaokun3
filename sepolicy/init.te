@@ -12,3 +12,7 @@ allow init gaokun3_sysfs_disk_queue:file w_file_perms;
 # tracefs eventfs按需创建节点，init以O_CREAT写入时内核lookup_open会先通过may_o_create检查dir write/add_name，
 # 被拒后内核会清除O_CREAT并继续常规查找，文件正常生成且写入成功，静音该噪声与允许效果等价。
 dontaudit init debugfs_bootreceiver_tracing:dir { write add_name };
+
+# 在post-fs挂载efivarfs（init.gaokun3.rc）。挂载点/sys/firmware/efi/efivars属sysfs，mounton已由核心策略授予；
+# efivarfs的类型见file.te与genfs_contexts。
+allow init gaokun3_efivarfs:filesystem { mount unmount };

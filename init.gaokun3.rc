@@ -66,6 +66,12 @@ import /vendor/etc/init/hw/init.gaokun3.usb.rc
 on fs
     mount_all /vendor/etc/fstab.gaokun3 --early
 
+# efivarfs：外层启动管理器的Boot Loader Interface变量，由boot_control HAL读写（boot_control/EfiVars.h）。
+# 挂载点由内核在EFI启动时创建；变量经内置的uefisecapp读写，post-fs时应已就绪。须早于late-fs的class_start early_hal。
+# 挂载失败时HAL导出bli=0并在error里记efivars，启动Android不受影响。
+on post-fs
+    mount efivarfs efivarfs /sys/firmware/efi/efivars nosuid nodev noexec
+
 on late-fs
     mount_all /vendor/etc/fstab.gaokun3 --late
 
