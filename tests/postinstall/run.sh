@@ -16,7 +16,8 @@
 #    删 .staged；指针、登记文件与第一级都早于改写；写失败中止且不改写旧条目；重复运行幂等）。
 # R：救援条目。T：loader.conf 一概不改（迁移之后只由 HAL 删我们写的 default 行）。
 # X（先运行过 tests/boot_control/run.sh 才有）：postinstall 的输出 → 第一级采纳登记（boot_control 测试程序的 s1，用 libgk3core
-#    的 gk3_s1_decide）→ HAL 开机完成 → 提交与清理之后的 ESP 逐项比对；misc 用 gk3boot 的 gk3-misc init 初始化、dump 检查。
+#    的 gk3_s1_decide）→ HAL 开机完成 → 提交与清理之后的 ESP 逐项比对；试启动失败之后 HAL 删除它的目录，再失败一次时第一级
+#    停在终止路径、不经扫描加载先前失败的版本。misc 用 gk3boot 的 gk3-misc init 初始化、dump 检查。
 #
 # ⚠️ 测的是 shell 逻辑：真 vfat、toybox 的各命令细节、SELinux（postinstall 跑在旧槽策略下）要上机看。
 set -u
@@ -308,8 +309,11 @@ if [ -x "$D" ] && [ -x "$GM" ] && [ -n "${SH:-}" ]; then
     hp() { echo "$OUT" | sed -n "s/^bootentry\.$1=//p"; }
     tree() { (cd "$HE" && find . -type f | LC_ALL=C sort | tr '\n' ' '); }
     s2() { "$GM" dump "$T/misc.img" | sed -n 's/^ *s2: //p'; }
-    pi() { rm -rf "$P/sc-x"; mkdir -p "$P/sc-x"; cp -R "$HE" "$P/sc-x/esp"; vendor x "$V1"
-           OUT=$(bash "$H/harness.sh" "$SH" "$P/sc-x" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p'); rm -rf "$HE"; cp -R "$P/run/esp" "$HE"; }
+    pi() {   # pi [vendor 版本（默认 $V1）] [目标槽 0|1（默认 1）] [/dev/urandom 读出的字节（printf 的写法，默认 harness 的）]
+        rm -rf "$P/sc-x"; mkdir -p "$P/sc-x"; cp -R "$HE" "$P/sc-x/esp"; vendor x "${1:-$V1}"
+        [ -z "${3:-}" ] || printf "$3" > "$P/sc-x/urandom"
+        OUT=$(bash "$H/harness.sh" "$SH" "$P/sc-x" "${2:-1}" 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p'); rm -rf "$HE"; cp -R "$P/run/esp" "$HE"; }
+    boots() { for _i in $(seq "$1"); do "$D" s1 "$T/misc.img" "$HE"; done | tr '\n' '|'; }   # 第一级连续开机 n 次
 
     echo "  X1 新布局：安装器装的 Vi（gk3-misc init --s2ver Vi）→ OTA 带 $V1 → 第一级试启动 → 开机完成"
     rm -rf "$T"; mkdir -p "$T"; scn xn "" 0.3.9; cp -R "$P/sc-xn/esp" "$HE"
@@ -340,7 +344,7 @@ if [ -x "$D" ] && [ -x "$GM" ] && [ -n "${SH:-}" ]; then
     hal 0.4.0 "$V1" 0 b
     chk "再开一次：只读挂、零写入" 'echo "$OUT" | grep -qx "mounts: ro=1 rw=0"'
 
-    echo "  X3 旧布局迁移、$V1 加载后返回 ⇒ 第一级标失败、按指针加载 0.3.0（不经第一级的键）⇒ HAL 只删登记文件"
+    echo "  X3 旧布局迁移、$V1 加载后返回 ⇒ 第一级标失败、按指针加载 0.3.0（不经第一级的键）⇒ HAL 删登记文件与 $V1 目录，不清理旧布局"
     rm -rf "$T"; mkdir -p "$T"; sc xf ""; oldent xf gk3boot-android-b.conf "$V0" b; cp -R "$P/sc-xf/esp" "$HE"
     head -c 65536 /dev/zero > "$T/misc.img"; "$GM" init "$T/misc.img" --slot a > "$T/init.log"
     pi
@@ -350,11 +354,24 @@ if [ -x "$D" ] && [ -x "$GM" ] && [ -n "${SH:-}" ]; then
     hal "" "" 0 b
     "$GM" dump "$T/misc.img" > "$T/dump.after"
     chk "记录里的 FAILED 保留、没有当前版本（0.3.0 不传 s1，HAL 不提交、不接管）" 'grep -q "trial_state=failed trial_ver=\"$V1\"" "$T/dump.after" && grep -q "cur_ver=\"\"" "$T/dump.after"'
-    chk "登记文件删除；$V1 与 $V0 目录、current=$V0、旧条目、直连条目都还在（不回收、不清理）" '[ ! -e "$HE/EFI/gk3boot/trial" ] && [ -d "$HE/EFI/gk3boot/$V1" ] && [ -d "$HE/EFI/gk3boot/$V0" ] && [ "$(cat "$HE/EFI/gk3boot/current")" = "$V0" ] && [ -f "$HE/loader/entries/gk3boot-android-b.conf" ] && [ -f "$HE/loader/entries/$MID-android-a.conf" ]'
+    chk "登记文件与失败的 $V1 目录删除；$V0 目录、current=$V0、旧条目、直连条目都还在（不回收别的、不清理）" '[ ! -e "$HE/EFI/gk3boot/trial" ] && [ ! -e "$HE/EFI/gk3boot/$V1" ] && [ -d "$HE/EFI/gk3boot/$V0" ] && [ "$(cat "$HE/EFI/gk3boot/current")" = "$V0" ] && [ -f "$HE/loader/entries/gk3boot-android-b.conf" ] && [ -f "$HE/loader/entries/$MID-android-a.conf" ]'
     S1OUT=$("$D" s1 "$T/misc.img" "$HE")
     chk "下一次开机：第一级仍按指针加载 $V0，不再试 $V1" '[ "$S1OUT" = "load=$V0 trial=0 why=no_cur,pointer" ]'
     rm "$HE/EFI/gk3boot/current"; S1OUT=$("$D" s1 "$T/misc.img" "$HE")
-    chk "指针文件也没了：目录扫描跳过失败的 $V1，选 $V0" '[ "$S1OUT" = "load=$V0 trial=0 why=no_cur,scan" ]'
+    chk "指针文件也没了：目录扫描选 $V0（$V1 的目录已删除）" '[ "$S1OUT" = "load=$V0 trial=0 why=no_cur,scan" ]'
+
+    echo "  X4 从未部署过 gk3boot 的设备（旧布局、没有旧入口条目、misc 没有记录）：$V1 试启动失败后经直连条目进系统，再 OTA 带 0.4.1 也失败 ⇒ 第一级停在终止路径，不经扫描加载先前失败的 $V1"
+    rm -rf "$T"; mkdir -p "$T"; sc x4 ""; cp -R "$P/sc-x4/esp" "$HE"; head -c 65536 /dev/zero > "$T/misc.img"
+    pi "$V1" 1 '\001\001\001\001\001\001\001\001'
+    chk "postinstall RC=0：没有旧入口条目 ⇒ 不写指针文件；两槽条目新建、登记 $V1" '[ "$RC" = 0 ] && [ ! -e "$HE/EFI/gk3boot/current" ] && grep -qx "version=$V1" "$HE/EFI/gk3boot/trial" && [ -f "$HE/loader/entries/gk3boot-android-a.conf" ]'
+    S1OUT=$(boots 4)
+    chk "第一级：试启动 $V1 三次，第 4 次次数用完、没有可加载的版本（终止路径）" '[ "$S1OUT" = "load=$V1 trial=1 why=no_cur|load=$V1 trial=1 why=no_cur|load=$V1 trial=1 why=no_cur|load=- trial=0 why=trial_exhausted,no_cur|" ]'
+    hal "" "" 0 b
+    chk "用户在菜单里选直连条目进入新系统（不经 gk3boot）⇒ HAL 删登记文件与 $V1 目录，记录里的 FAILED 保留" '[ ! -e "$HE/EFI/gk3boot/trial" ] && [ ! -e "$HE/EFI/gk3boot/$V1" ] && s2 | grep -q "cur_ver=\"\" trial_state=failed trial_ver=\"$V1\"" && [ -z "$(hp error)" ]'
+    pi 0.4.1 0 '\002\002\002\002\002\002\002\002'
+    chk "再 OTA（目标 a）带 0.4.1：RC=0、登记 0.4.1，仍没有指针文件" '[ "$RC" = 0 ] && grep -qx "version=0.4.1" "$HE/EFI/gk3boot/trial" && [ ! -e "$HE/EFI/gk3boot/current" ]'
+    S1OUT=$(boots 5)
+    chk "第一级：试启动 0.4.1 三次，之后每次开机都走终止路径（$V1 的目录已不在，扫描没有可选的）" '[ "$S1OUT" = "load=0.4.1 trial=1 why=no_cur|load=0.4.1 trial=1 why=no_cur|load=0.4.1 trial=1 why=no_cur|load=- trial=0 why=trial_exhausted,no_cur|load=- trial=0 why=no_cur|" ]'
 else
     echo "════════ 交叉：跳过（先运行 tests/boot_control/run.sh 编出 HAL 的主机测试程序与 gk3-misc）"
 fi

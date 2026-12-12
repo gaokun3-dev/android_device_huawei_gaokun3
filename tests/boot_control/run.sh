@@ -16,7 +16,8 @@
 #
 # R：开机完成时 GK3 记录第二级版本块的判定（提交、作废后标失败并保留 trial_ver、不动、失败时不改记录且不论是否经第一级、
 #    失败时照样接管、记录丢了版本块时接管），指针文件补写，登记文件按 req_id 删除或保留，版本目录回收（保留当前版本、
-#    进行中的试启动、未采纳的登记、用户条目引用的目录；不经第一级时不回收），清 streak 与事件、通知名单，正常开机只读挂一次、零写入。
+#    进行中的试启动、未采纳的登记、用户条目引用的目录；不经第一级时不回收），失败的试启动目录不论是否经第一级都删除（当前版本、
+#    指针、未采纳的登记、条目引用的除外；记录里的 FAILED 保留），清 streak 与事件、通知名单，正常开机只读挂一次、零写入。
 # M：从旧布局迁移之后的清理（loader.conf 只删我们的 default 行且其余字节不变、先于删条目；旧条目、直连条目（linux 行
 #    改过的保留）、救援与 recovery 条目、ESP 副本、空的 <mid>/、旧布局的 LoaderEntryDefault），gk3-android.conf 缺失时
 #    不清理，清理之后同一次开机回收旧版本目录。
@@ -134,12 +135,13 @@ rec cur=V0 trial=V1 state=1 left=2 slot=b req=3333333333333333
 boot $S1 V2 1 b
 chk "版本块：cur=V0 state=failed trial=V1 left=0 slot=b" '[ "$(s2)" = "cur=V0 state=failed trial=V1 left=0 slot=b req=3333333333333333 last=0" ]'
 chk "事件 s2_trial_failed slot=1 aux=6、已通知；notify=gk3boot_rollback" '[ "$(evs)" = "seq=1 s2_trial_failed slot=1 aux=6 notified=1" ] && [ "$(p notify)" = gk3boot_rollback ]'
-chk "登记文件删除（已采纳、没有进行中的试启动）；不回收（这次加载的不是当前版本）" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "V0 V1 V2 current gk3boot.efi " ]'
+chk "登记文件删除（已采纳、没有进行中的试启动）；作废的 V1 目录删除，其余不回收（这次加载的不是当前版本）" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "V0 V2 current gk3boot.efi " ]'
 
 echo "═ R3b 版本相符、槽不符（登记 _a、这次 _b）⇒ 同样作废"
 fresh V0 V1; cur V0; rec cur=V0 trial=V1 state=1 left=1 slot=a req=3434343434343434
 boot $S1 V1 1 b
 chk "state=failed trial=V1、事件 slot=0 aux=6" '[ "$(s2f state)" = failed ] && [ "$(s2f trial)" = V1 ] && [ "$(evs)" = "seq=1 s2_trial_failed slot=0 aux=6 notified=1" ]'
+chk "作废的 V1 目录删除（这次正是从它启动的）、V0 与指针不动" '[ "$(gls)" = "V0 current gk3boot.efi " ] && [ "$(cat "$GD/current")" = V0 ]'
 
 echo "═ R4 试启动进行中、这次不经第一级（例如经旧条目进来的 0.3.0）⇒ 记录不动，登记文件与试启动目录都留着，零写入"
 fresh V0 V1; cur V0; trialf V1 b 4444444444444444
@@ -160,12 +162,34 @@ M0=$(md5q "$T/misc.img"); boot $S1 V0 0 b
 chk "misc 逐字节不变（FAILED 与 trial_ver 保留）" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(s2f state)" = failed ] && [ "$(s2f trial)" = V1 ]'
 chk "登记文件删除、V1 目录回收" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "V0 current gk3boot.efi " ]'
 
-echo "═ R5b 从 0.3.0 迁移时 V1 失败、第一级按指针回到 0.3.0（不传 s1）⇒ 记录不改、删登记文件，但不回收 V1、不动指针"
+echo "═ R5b 从 0.3.0 迁移时 V1 失败、第一级按指针回到 0.3.0（不传 s1）⇒ 记录不改；删登记文件与失败的 V1 目录，不回收别的、不动指针"
 fresh 0.3.0 V1; cur 0.3.0; trialf V1 b 5656565656565656
 rec trial=V1 state=2 left=0 slot=b req=5656565656565656
 M0=$(md5q "$T/misc.img"); boot "" "" 0 b ro.boot.bootloader=gk3boot-0.3.0
 chk "misc 不变、FAILED 保留" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(s2f state)" = failed ] && [ "$(s2f trial)" = V1 ]'
-chk "登记文件删除；0.3.0、V1 都在；指针仍是 0.3.0" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "0.3.0 V1 current gk3boot.efi " ] && [ "$(cat "$GD/current")" = 0.3.0 ]'
+chk "登记文件与 V1 目录删除；0.3.0 在、指针仍是 0.3.0；读写挂一次" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "0.3.0 current gk3boot.efi " ] && [ "$(cat "$GD/current")" = 0.3.0 ] && [ "$(mounts)" = "ro=1 rw=1" ]'
+S0=$(snap); boot "" "" 0 b ro.boot.bootloader=gk3boot-0.3.0
+chk "下一次开机（仍经 0.3.0）⇒ 只读挂一次、ESP 与 misc 都没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
+
+echo "═ R5c 记录里是失败的 V1、这次经直连条目启动（不经 gk3boot）⇒ 同样删除 V1 目录；目录名只差大小写（v1）也算"
+fresh V0 v1; cur V0; rec cur=V0 trial=V1 state=2 left=0 slot=b req=5757575757575757
+boot "" "" 0 b
+chk "v1 目录删除、V0 与指针不动、FAILED 保留" '[ "$(gls)" = "V0 current gk3boot.efi " ] && [ "$(s2f state)" = failed ] && [ "$(s2f trial)" = V1 ] && [ -z "$(p error)" ]'
+
+echo "═ R5d 失败的 V1 仍有用处时不删：是当前版本、是指针文件所指、是未采纳登记里的版本、被条目的 efi 行引用"
+fresh V1; cur V1; rec cur=V1 trial=V1 state=2 left=0 slot=b req=5858585858585858
+S0=$(snap); boot "" "" 0 b
+chk "cur_ver = V1 ⇒ 保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+fresh V0 V1; printf 'V1\n' > "$GD/current"; rec trial=V1 state=2 left=0 slot=b req=5858585858585858
+S0=$(snap); boot "" "" 0 b
+chk "记录没有当前版本、指针文件是 V1 ⇒ 保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+fresh V0 V1; cur V0; trialf V1 a 5959595959595959; rec cur=V0 trial=V1 state=2 left=0 slot=b req=5858585858585858
+S0=$(snap); boot "" "" 0 b
+chk "postinstall 又登记了 V1（id 不等于 req_id，还没被采纳）⇒ 目录与登记文件都保留、零写入" '[ -d "$GD/V1" ] && [ -f "$GD/trial" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+fresh V0 V1; cur V0; rec cur=V0 trial=V1 state=2 left=0 slot=b req=5858585858585858
+printf 'title test\nefi /EFI/gk3boot/V1/gk3boot.efi\n' > "$TE/my-v1.conf"
+S0=$(snap); boot "" "" 0 b
+chk "用户条目的 efi 行指向 V1 ⇒ 保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
 
 echo "═ R6 记录没有当前版本、V1 已失败，第一级按指针或扫描加载 V0（经第一级、不是试启动）⇒ 接管 cur_ver=V0，FAILED 照旧"
 fresh V0 V1; trialf V1 b 6666666666666666

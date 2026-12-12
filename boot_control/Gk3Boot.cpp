@@ -15,14 +15,16 @@
  *      a. 版本块（Decide）：经第一级试启动的版本走到了开机完成，且版本与槽都与登记相符时提交为当前版本；不符时作废
  *         （标为失败，trial_ver保留）；不经第一级或不是试启动时不动进行中的试启动。之后若没有进行中的试启动、经第一级、
  *         不是试启动、加载的目录又不是当前版本，就接管为当前版本（记录丢了版本块，第一级按指针文件或目录扫描找到的
- *         版本已证明可用）。失败的trial_ver留在记录里，直到第一级采纳下一份登记，其间第一级的目录扫描不选它。
+ *         版本已证明可用）。失败的trial_ver留在记录里，直到第一级采纳下一份登记，其间第一级的目录扫描不选它；它的
+ *         版本目录在2c里删除，采纳下一份登记之后扫描就认不出它了。
  *      b. 清零boot_streak，取出未通知的事件并标为已通知，只把需要提醒用户的事件交给Parts。
  *      写入后按字节读回并重新校验CRC。
  *   2. 记录无需写入或已写成功时整理ESP（EspWork）。先只读挂载算出变更，确有变更才读写挂载（vfat读写挂载即会置脏位，
  *      正常开机对ESP零写入）：
  *      a. 指针文件与当前版本不同时改写；
  *      b. 已被第一级采纳、且已没有进行中试启动的登记文件删除；
- *      c. 经第一级、加载的就是当前版本时：先清理旧布局（MigrationCleanup，只做一次），再回收版本目录（Reclaim）。
+ *      c. 经第一级、加载的就是当前版本时：先清理旧布局（MigrationCleanup，只做一次），再回收版本目录（Reclaim）；
+ *         其余情形只删除失败的试启动版本的目录（DropFailedTrial），记录里的FAILED保留。
  *      每一步都可重入：任何一步失败就停下，下次开机按ESP的现状继续。
  *   3. 导出vendor.gaokun3.bootentry.*供Parts使用，最后写done。
  *
@@ -615,21 +617,57 @@ bool MigrationCleanup(Pass* p, std::set<std::string>* doomed) {
     return true;
 }
 
-// 回收版本目录：保留当前版本、进行中的试启动版本、未被采纳的登记文件里的版本，以及仍在的条目的efi行所在的版本目录，
-// 删除EFI/gk3boot/下其余名字合gk3_s2_ver_ok的子目录（保留名current、trial、log、probe等不合规，不会被删）。
-// 失败或作废的试启动目录也在这里删除，记录里的trial_ver照旧保留。
-bool Reclaim(Pass* p, const gk3_s2rec& b, const TrialFile& t, const std::set<std::string>& doomed) {
-    std::set<std::string> keep;
-    keep.insert(Lower(b.cur_ver));
-    if (b.trial_state == GK3_S2T_PENDING && b.trial_ver[0]) keep.insert(Lower(b.trial_ver));
-    if (t.valid && t.req.id != b.req_id) keep.insert(Lower(t.req.ver));
+// 仍在的条目（.conf，doomed里的不算）的efi行所在的版本目录，转小写。
+std::set<std::string> EntryVersionDirs(const std::set<std::string>& doomed) {
+    std::set<std::string> dirs;
     for (const auto& n : ListDir(EntriesDir())) {
         if (!EndsWith(n, ".conf") || doomed.count(n)) continue;
         std::string content;
         if (!android::base::ReadFileToString(EntriesDir() + "/" + n, &content)) continue;
         const std::string d = EfiDirOf(content);
-        if (!d.empty()) keep.insert(Lower(d));
+        if (!d.empty()) dirs.insert(Lower(d));
     }
+    return dirs;
+}
+
+// 指针文件里的版本，读法与第一级相同：去掉最后一个LF，须合版本串规则；没有或不合规时返回空串。
+std::string PointerVersion() {
+    std::string have;
+    if (!android::base::ReadFileToString(Gk3Dir() + "/current", &have)) return "";
+    if (!have.empty() && have.back() == '\n') have.pop_back();
+    const std::string v = have.c_str();
+    return gk3_s2_ver_ok(v.c_str()) ? v : "";
+}
+
+// 失败的试启动版本的目录离开ESP，记录里的FAILED照旧保留、不改记录。第一级的目录扫描只按记录跳过最近一个失败的版本，
+// 采纳下一份登记时它就被覆盖；目录若还留在ESP上，下一次试启动再失败、记录里又没有当前版本与指针文件时，扫描会不扣次数
+// 地加载这个失败过的版本，它若开机即卡死，每次开机都重复。回收（Reclaim）只在经第一级加载当前版本时做，迁移失败后经
+// 0.3.0启动、经直连条目启动或停在终止路径的设备都等不到，所以这一步不看是否经第一级。当前版本、指针文件所指的版本、
+// 未被采纳的登记里的版本与仍被条目的efi行引用的目录不删。
+bool DropFailedTrial(Pass* p, const gk3_s2rec& b, const TrialFile& t) {
+    if (b.trial_state != GK3_S2T_FAILED || !gk3_s2_ver_ok(b.trial_ver)) return true;
+    if (gk3_s2_ver_eq(b.trial_ver, b.cur_ver) || gk3_s2_ver_eq(b.trial_ver, PointerVersion().c_str()) ||
+        (t.valid && t.req.id != b.req_id && gk3_s2_ver_eq(b.trial_ver, t.req.ver)) ||
+        EntryVersionDirs({}).count(Lower(b.trial_ver)))
+        return true;
+    for (const auto& n : ListDir(Gk3Dir())) {
+        const std::string path = Gk3Dir() + "/" + n;
+        if (!gk3_s2_ver_eq(n.c_str(), b.trial_ver) || !IsDir(path)) continue;
+        if (!p->dry)
+            LOG(INFO) << "gk3boot: removing EFI/gk3boot/" << n << "/ of the failed trial (the record keeps the failure)";
+        if (!RemoveDir(p, path)) return false;
+    }
+    return true;
+}
+
+// 回收版本目录：保留当前版本、进行中的试启动版本、未被采纳的登记文件里的版本，以及仍在的条目的efi行所在的版本目录，
+// 删除EFI/gk3boot/下其余名字合gk3_s2_ver_ok的子目录（保留名current、trial、log、probe等不合规，不会被删）。
+// 失败或作废的试启动目录也在这里删除，记录里的trial_ver照旧保留。
+bool Reclaim(Pass* p, const gk3_s2rec& b, const TrialFile& t, const std::set<std::string>& doomed) {
+    std::set<std::string> keep = EntryVersionDirs(doomed);
+    keep.insert(Lower(b.cur_ver));
+    if (b.trial_state == GK3_S2T_PENDING && b.trial_ver[0]) keep.insert(Lower(b.trial_ver));
+    if (t.valid && t.req.id != b.req_id) keep.insert(Lower(t.req.ver));
     for (const auto& n : ListDir(Gk3Dir())) {
         const std::string path = Gk3Dir() + "/" + n;
         if (!gk3_s2_ver_ok(n.c_str()) || keep.count(Lower(n)) || !IsDir(path)) continue;
@@ -675,7 +713,11 @@ EspResult OnePass(Pass* p, const BootInfo& bi, const gk3_s2rec& b) {
             return r;
         }
     }
-    if (!r.settled) return r;
+    if (!r.settled) {
+        // c. 不经第一级或加载的不是当前版本：不做迁移清理与回收，只删除失败的试启动版本的目录
+        if (!DropFailedTrial(p, b, trial)) r.error = "removing the failed trial directory failed";
+        return r;
+    }
     // c. 迁移清理与回收版本目录
     std::set<std::string> doomed;
     if (!Exists(EntriesDir() + "/" + kAndroidEntry)) {
