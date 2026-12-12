@@ -376,6 +376,22 @@ std::string EfiDirOf(const std::string& content) {
     return "";
 }
 
+// gk3-android.conf能经第一级启动Android：第一个efi行指向/EFI/gk3boot/gk3boot.efi（反斜杠按斜杠算、不分大小写，与EfiDirOf
+// 和外层的匹配方式一致）。空的、半截的（postinstall或安装器写入时断电）或efi行被改掉的都不算：迁移清理删掉旧条目之后，
+// 外层只能经它启动Android。
+bool AndroidEntryUsable() {
+    std::string content;
+    if (!android::base::ReadFileToString(EntriesDir() + "/" + kAndroidEntry, &content)) return false;
+    for (const auto& raw : android::base::Split(content, "\n")) {
+        std::string line = android::base::Trim(raw);
+        if (!StartsWith(line, "efi") || line.size() < 4 || (line[3] != ' ' && line[3] != '\t')) continue;
+        std::string path = android::base::Trim(line.substr(3));
+        std::replace(path.begin(), path.end(), '\\', '/');
+        return strcasecmp(path.c_str(), "/EFI/gk3boot/gk3boot.efi") == 0;
+    }
+    return false;
+}
+
 bool IsHex32(const std::string& s) {
     if (s.size() != 32) return false;
     return std::all_of(s.begin(), s.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
@@ -723,6 +739,11 @@ EspResult OnePass(Pass* p, const BootInfo& bi, const gk3_s2rec& b) {
     if (!Exists(EntriesDir() + "/" + kAndroidEntry)) {
         if (!p->dry) LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry << " is missing; not cleaning up";
         r.error = "entry-missing";
+    } else if (!AndroidEntryUsable()) {
+        if (!p->dry)
+            LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry
+                       << " has no efi line pointing to /EFI/gk3boot/gk3boot.efi; not cleaning up";
+        r.error = "entry-unusable";
     } else if (!MigrationCleanup(p, &doomed)) {
         r.error = "cleaning up the old boot entries failed";
         return r;
