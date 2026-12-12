@@ -153,7 +153,8 @@ on property:sys.gaokun3.bootreq=default_clear
     setprop vendor.gaokun3.bootentry.request default_clear
     setprop vendor.gaokun3.bootentry.ring 1
 
-# 正常关机时删除开机预置的LoaderEntryOneShot，下次开机进入启动管理器的默认项；重启时保留，仍回到Android。
+# 必须交给gk3boot的重启（misc里有待执行的BCB、新槽验证中或OTA装好等着启动）写LoaderEntryOneShot，这次重启回到
+# Android；其余的重启与关机不写，下次开机进入启动管理器的默认项。
 # init在收到sys.powerctl后先执行shutdown触发器再进入shutdown_done；直接exec HAL二进制使其经init_daemon_domain
 # 进入hal_bootctl_default域（efivarfs的读写权限在该域）。
 on shutdown

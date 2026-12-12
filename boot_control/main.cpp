@@ -50,7 +50,7 @@ int main(int argc, char* argv[]) {
     CHECK_EQ(status, STATUS_OK) << "Failed to add service " << instance << " " << status;
     LOG(INFO) << "IBootControl AIDL service running with " << slots << " slots";
 
-    // 在服务注册后启动后台线程，避免阻塞update_verifier等早期HAL调用方：启动管理器变量（开机预置与Parts的请求）、
+    // 在服务注册后启动后台线程，避免阻塞update_verifier等早期HAL调用方：启动管理器变量（属性导出与Parts的请求）、
     // gk3boot的开机完成线程。
     gaokun3::StartBli();
     gaokun3::StartBootCompletedWorker();

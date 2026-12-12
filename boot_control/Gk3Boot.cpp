@@ -791,7 +791,7 @@ EspResult EspWork(const BootInfo& bi, const gk3_s2rec& b) {
 }
 
 // 迁移清理第6步：旧布局特有的LoaderEntryDefault值（指向旧的入口、上一版或直连条目，id已转小写）删除；
-// LoaderEntryOneShot不动（它是这次开机预置的值，下次开机即被外层消费）。
+// LoaderEntryOneShot不动（开机完成时另由BliDropOneShotIfSelf处理，外层下次开机读到即删除）。
 bool OldDefault(const std::string& id) {
     std::string mid;
     char slot;
@@ -826,6 +826,7 @@ void Worker() {
         AddError(&err, esp.error);
         if (esp.cleaned) AddError(&err, BliDropDefaultIf(OldDefault));
     }
+    AddError(&err, BliDropOneShotIfSelf());
     AddError(&err, BliError());
     if (!err.empty()) LOG(ERROR) << "gk3boot: " << err;
 

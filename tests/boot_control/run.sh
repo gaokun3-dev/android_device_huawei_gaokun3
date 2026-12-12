@@ -471,6 +471,14 @@ chk "没有 LoaderEntrySelected ⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = a
 bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; export GK3T_NO_EFIVARFS=1; sd reboot,recovery; unset GK3T_NO_EFIVARFS
 chk "efivarfs 没挂上 ⇒ 什么都不做、rc=0" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
 
+echo "═ B2b 开机完成：LoaderEntryOneShot 等于 LoaderEntrySelected（gk3boot 为还在验证的开机写下的）时删除"
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android; boot V0 V0 0 b
+chk "等于 self ⇒ 删除、error 空" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ -z "$(p error)" ]'
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; boot V0 V0 0 b
+chk "别的条目（重启到指定的系统）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+bfresh 7f; boot V0 V0 0 b
+chk "没有 OneShot ⇒ 什么都不做" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ -z "$(p error)" ]'
+
 echo "═ B3 五类请求：ack = <请求>:ok:<pid>-<序号>；写的变量一律 NV|BS|RT，写完置回 immutable"
 bfresh 7f
 req menu

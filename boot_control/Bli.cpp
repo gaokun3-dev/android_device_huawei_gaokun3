@@ -9,6 +9,8 @@
  * LoaderEntrySelected的值：misc里有待执行的BCB（init在关机之前为recovery、bootloader、sideload、fastboot写好），
  * 当前槽还没有标记为启动成功（OTA的新槽正在验证），或下次开机要启动另一槽（OTA装好了等着启动）。其余的重启与
  * 关机后再开机都进外层的默认项（用户12-13：每次都回Android，外层的默认项就失去意义了）。
+ * 还在验证的开机（新槽、第二级的试启动）由gk3boot在交接前写同样的值，开机过程中崩溃时外层仍回到gk3boot；开机完成
+ * 时BliDropOneShotIfSelf删掉它，之后的普通重启进外层的默认项。
  *
  * Parts的请求：Parts写sys.gaokun3.bootreq，rc按字面值转写到vendor.gaokun3.bootentry.request并置ring=1，
  * 请求线程处理后写ack=<请求>:<ok|error:原因>:<pid>-<序号>。重启由Parts执行，这里只写变量。
@@ -308,6 +310,25 @@ void StartBli() {
 std::string BliError() {
     auto lk = LockReady();
     return St().error;
+}
+
+std::string BliDropOneShotIfSelf() {
+    auto lk = LockReady();
+    State& s = St();
+    std::u16string o;
+    if (!s.efivars || !s.bli || !efivars::ReadString("LoaderEntryOneShot", &o)) return "";
+    if (!SameId(o, s.self)) {
+        LOG(INFO) << "bli: boot completed; LoaderEntryOneShot=" << Utf8(o) << " is for another entry, keeping it";
+        return "";
+    }
+    // gk3boot写下的（这次开机还在验证），开机已经完成：之后的普通重启进外层的默认项
+    if (efivars::Delete("LoaderEntryOneShot")) {
+        LOG(INFO) << "bli: boot completed; deleted LoaderEntryOneShot=" << Utf8(o)
+                  << ", a reboot now starts the boot manager's default";
+        return "";
+    }
+    LOG(ERROR) << "bli: boot completed, but LoaderEntryOneShot=" << Utf8(o) << " could not be deleted";
+    return "efivars";
 }
 
 std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& pred) {
