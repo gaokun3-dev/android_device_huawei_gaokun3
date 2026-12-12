@@ -157,10 +157,11 @@ put_file() {   # $1=源 $2=目标
     return 1
 }
 
-# 写一个小文本文件：<目标>.new → 改名；内容已相同时不写。$2为内容。
+# 写一个小文本文件：<目标>.new → sync → 改名；内容已相同时不写。$2为内容。改名之前先sync：vfat不保证先后，改名先于
+# 数据到达介质时断电，目标就成了空的或半截的文件（gk3-android.conf如此，旧外层就无法经它启动Android）。
 put_text() {   # $1=目标 $2=内容
     [ -f "$1" ] && [ "$(cat "$1"; echo x)" = "${2}x" ] && return 0
-    if printf '%s' "$2" > "$1.new" && mv -f "$1.new" "$1"; then return 0; fi
+    if printf '%s' "$2" > "$1.new" && sync && mv -f "$1.new" "$1"; then return 0; fi
     rm -f "$1.new"
     return 1
 }
@@ -399,15 +400,25 @@ ANDROID_ENTRY='title      Android
 sort-key   0gk3
 efi        /EFI/gk3boot/gk3boot.efi
 '
+# 条目能经第一级启动Android：第一个efi行指向/EFI/gk3boot/gk3boot.efi（反斜杠按斜杠算、不分大小写；同HAL的
+# AndroidEntryUsable，HAL据此才做迁移清理）
+android_entry_ok() {   # $1=条目文件
+    _p=$(sed -n 's/^[[:space:]]*efi[[:space:]][[:space:]]*//p' "$1" | head -1 | tr -d '\r' | sed 's/[[:space:]]*$//' |
+        tr '\\' '/' | tr 'A-Z' 'a-z')
+    [ "$_p" = /efi/gk3boot/gk3boot.efi ]
+}
 old_stage1() {
     if [ -f "$GD/gk3boot.efi" ]; then
         log "first stage EFI/gk3boot/gk3boot.efi is already there; leaving it"
     else
         put_file "$S1" "$GD/gk3boot.efi" || fail "writing the first stage EFI/gk3boot/gk3boot.efi failed"
     fi
-    if [ -f "$ENTDIR/gk3-android.conf" ]; then
+    if [ -f "$ENTDIR/gk3-android.conf" ] && android_entry_ok "$ENTDIR/gk3-android.conf"; then
         log "loader/entries/gk3-android.conf is already there; leaving it"
     else
+        # 已有但不能经第一级启动（空的、写到一半断电留下的、efi行被改掉的）：重写。留着它，HAL就一直不做迁移清理
+        [ -f "$ENTDIR/gk3-android.conf" ] &&
+            log "WARNING: loader/entries/gk3-android.conf has no efi line pointing to the first stage; rewriting it"
         put_text "$ENTDIR/gk3-android.conf" "$ANDROID_ENTRY" || fail "writing loader/entries/gk3-android.conf failed"
         log "wrote loader/entries/gk3-android.conf"
     fi
@@ -445,7 +456,7 @@ old_rewrite() {
         if cmp -s "$_base.new" "$_base"; then
             rm -f "$_base.new"
         else
-            mv -f "$_base.new" "$_base" || { rm -f "$_base.new"; fail "writing ${_base##*/} failed"; }
+            { sync && mv -f "$_base.new" "$_base"; } || { rm -f "$_base.new"; fail "writing ${_base##*/} failed"; }
             if [ -n "$_orig" ]; then log "old entry ${_orig##*/} -> ${_base##*/} (efi points to the first stage; boot counter and version line removed)"
             else log "created ${_base##*/} (efi points to the first stage)"; fi
         fi

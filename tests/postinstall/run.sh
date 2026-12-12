@@ -222,6 +222,23 @@ sc o6 "$V1"; oldent o6 gk3boot-android-b.conf "$V0" b; printf 'MZ other stage1 g
 printf 'title      Android (mine)\nefi        /EFI/gk3boot/gk3boot.efi\n' > "$P/sc-o6/esp/loader/entries/gk3-android.conf"; go o6
 chk "RC=0、两个都原样" '[ "$RC" = 0 ] && grep -q "other stage1" "$GD/gk3boot.efi" && grep -q "(mine)" "$E/gk3-android.conf"'
 
+echo "  O6b gk3-android.conf 已在、但不能经第一级启动（空的、写到一半断电留下的、efi 行指向别处）⇒ 重写成正文，记 WARNING"
+for k in empty partial other; do
+    sc o6$k "$V1"; oldent o6$k gk3boot-android-b.conf "$V0" b
+    case $k in
+        empty) : > "$P/sc-o6$k/esp/loader/entries/gk3-android.conf" ;;
+        partial) printf 'title      Android\nsort-key   0gk3\nef' > "$P/sc-o6$k/esp/loader/entries/gk3-android.conf" ;;
+        other) printf 'title      Android\nefi        /EFI/gk3boot/0.3.0/gk3boot.efi\n' > "$P/sc-o6$k/esp/loader/entries/gk3-android.conf" ;;
+    esac
+    go o6$k
+    chk "$k：RC=0、换成 71 字节的正文、日志有 WARNING" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf has no efi line pointing to the first stage"'
+done
+
+echo "  O6c gk3-android.conf 的 efi 行写成反斜杠、大写、CRLF（外层照样能启动）⇒ 不动"
+sc o6c "$V1"; oldent o6c gk3boot-android-b.conf "$V0" b
+printf 'title      Android (mine)\r\nefi        \\EFI\\GK3BOOT\\GK3BOOT.EFI\r\n' > "$P/sc-o6c/esp/loader/entries/gk3-android.conf"; go o6c
+chk "RC=0、原样、没有 WARNING" '[ "$RC" = 0 ] && grep -q "(mine)" "$E/gk3-android.conf" && ! echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf"'
+
 echo "  O7 用完计数的 +0-3 与 +3 并存（b）、a 是不带计数的 ⇒ b 以任一份为原件改名，带计数的都删"
 sc o7 "$V1"; oldent o7 gk3boot-android-a.conf "$V0" a; oldent o7 gk3boot-android-b+0-3.conf "$V0" b; oldent o7 gk3boot-android-b+3.conf "$V0" b; go o7
 chk "RC=0、只剩 gk3boot-android-{a,b}.conf，正文对" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3-android.conf gk3boot-android-a.conf gk3boot-android-b.conf " ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ]'
