@@ -8,9 +8,7 @@
 # mount / umount / getprop / df / stat / sync / toybox 用桩（mount 不真挂，ESP 就是个目录），解包器换成写死内容的桩。
 # 每个场景用 mksh（设备上的 /system/bin/sh 是 mksh）、dash、ksh 各跑一遍 —— 找不到的 shell 跳过（brew install mksh）。
 # GK3_PI_SHELLS="…" 换一组（可以是绝对路径，例如一个把脚本交给容器里 busybox sh 的包装脚本）。
-# 最后（先运行过 boot_control/run.sh 的话）把 postinstall 第一次部署写出的 ESP 交给 HAL 的开机完成逻辑：同版本同模式应零写入
-# （= 两边条目正文逐字节一致、"是否已是想要的样子"判据一致）。交叉 2 在 action + 执行端下再做一遍
-# （gk3boot-tools.conf 与 fastboot.img 也要两边一致）。F1–F9：执行端与 tools 条目（GK3_PI_FAIL_CP 模拟写失败）。
+# F1–F9：执行端与 tools 条目（GK3_PI_FAIL_CP 模拟写失败）。
 #
 # ⚠️ 测的是 shell 逻辑：真 vfat、toybox 的各命令细节、SELinux（postinstall 跑在旧槽策略下）要上机看。
 set -u
@@ -259,34 +257,5 @@ sc r5 off ""; gor r5 1
 chk "RC=0、没有任何 rescue 条目" '[ "$RC" = 0 ] && ! ls "$E" | grep -q rescue'
 done
 
-D=$TO/boot_control/driver
-if [ -x "$D" ] && [ -d "$P/p2-esp" ] && [ -d "$P/f1-esp" ]; then
-    echo "════════ 交叉：postinstall 第一次部署的 ESP → HAL 开机完成逻辑（${D}）"
-    T=$TO/boot_control/t
-    rm -rf "$T"; mkdir -p "$T/vendor/boot/gk3boot"; cp -R "$P/p2-esp" "$T/esp"
-    cp "$EFI" "$T/vendor/boot/gk3boot/gk3boot.efi"; echo "$V1" > "$T/vendor/boot/gk3boot/version"
-    "$D" nomisc "$T/misc.img"
-    mv "$T/esp/loader/entries/gk3boot-android-b+3.conf" "$T/esp/loader/entries/gk3boot-android-b+2-1.conf"
-    printf 'persist.vendor.gaokun3.gk3boot=observe\nro.boot.gk3boot.entry=gk3boot-android-b+2-1.conf\n' > "$T/props"
-    OUT=$(GK3T_PROPS="$T/props" "$D" run 2>/dev/null)
-    chk "第一次经入口开机：只 bless（条目 = a+3、b）" '[ "$(cd "$T/esp/loader/entries" && ls | grep ^gk3 | tr "\n" " ")" = "gk3boot-android-a+3.conf gk3boot-android-b.conf " ]'
-    printf 'persist.vendor.gaokun3.gk3boot=observe\nro.boot.gk3boot.entry=gk3boot-android-b.conf\n' > "$T/props"
-    OUT=$(GK3T_PROPS="$T/props" "$D" run 2>/dev/null)
-    chk "再开一次：HAL 判'已是想要的样子'、只读挂、零写入" 'echo "$OUT" | grep -q "^mounts: ro=1 rw=0$" && echo "$OUT" | grep -q "^bootentry.version=$V1$"'
-
-    echo "════════ 交叉 2：postinstall 在 action + 执行端下第一次部署的 ESP（F1）→ HAL：bless 之后零写入（tools / fastboot.img 两边判据一致）"
-    rm -rf "$T"; mkdir -p "$T/vendor/boot/gk3boot"; cp -R "$P/f1-esp" "$T/esp"
-    cp "$EFI" "$T/vendor/boot/gk3boot/gk3boot.efi"; echo "$V1" > "$T/vendor/boot/gk3boot/version"; cp "$FB" "$T/vendor/boot/gk3boot/fastboot.img"
-    "$D" nomisc "$T/misc.img"
-    mv "$T/esp/loader/entries/gk3boot-android-a+3.conf" "$T/esp/loader/entries/gk3boot-android-a+2-1.conf"
-    printf 'persist.vendor.gaokun3.gk3boot=action\nro.boot.gk3boot.entry=gk3boot-android-a+2-1.conf\n' > "$T/props"
-    OUT=$(GK3T_PROPS="$T/props" "$D" run 2>/dev/null)
-    chk "第一次经入口开机：只 bless（条目 = a、b+3、tools）" '[ "$(cd "$T/esp/loader/entries" && ls | grep ^gk3 | tr "\n" " ")" = "gk3boot-android-a.conf gk3boot-android-b+3.conf gk3boot-tools.conf " ]'
-    printf 'persist.vendor.gaokun3.gk3boot=action\nro.boot.gk3boot.entry=gk3boot-android-a.conf\n' > "$T/props"
-    OUT=$(GK3T_PROPS="$T/props" "$D" run 2>/dev/null)
-    chk "再开一次：HAL 判'已是想要的样子'、只读挂、零写入、error 空" 'echo "$OUT" | grep -q "^mounts: ro=1 rw=0$" && echo "$OUT" | grep -q "^bootentry.error=$"'
-else
-    echo "════════ 交叉：跳过（先运行 tests/boot_control/run.sh 编出 HAL 的主机测试程序）"
-fi
 echo "══ postinstall：通过 ${PASS}，失败 ${FAIL}"
 [ "$FAIL" = 0 ]

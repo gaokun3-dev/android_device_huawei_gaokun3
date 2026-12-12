@@ -29,8 +29,8 @@ using aidl::android::hardware::boot::IBootControl;
 int main(int argc, char* argv[]) {
     android::base::InitLogging(argv, android::base::KernelLogger);
 
-    // 由on shutdown触发器调用以写入clean_poweroff标记，不注册binder服务也不启动后台线程。
-    if (argc > 1 && std::string(argv[1]) == "--gk3-mark-poweroff") return gaokun3::MarkPoweroffMain();
+    // 关机标记clean_poweroff已停用（GK3记录里的双系统字段不再使用）；rc的on shutdown仍以此参数调用时直接返回。
+    if (argc > 1 && std::string(argv[1]) == "--gk3-mark-poweroff") return 0;
 
     ABinderProcess_setThreadPoolMaxThreadCount(0);
     std::shared_ptr<IBootControl> service = ndk::SharedRefBase::make<BootControl>();

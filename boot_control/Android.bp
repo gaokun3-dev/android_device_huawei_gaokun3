@@ -7,7 +7,8 @@
 //
 // 不用android.hardware.boot-service.default，是因为同一进程还承担本机专有的工作（都在后台线程里）：
 //   - EspSlot.cpp：找到并挂载ESP；
-//   - Gk3Boot.cpp：开机完成时维护misc里的GK3记录与ESP上gk3boot的文件；
+//   - Gk3Boot.cpp：开机完成时按本次开机经过的gk3boot版本改写misc里GK3记录的版本块（试启动的提交或作废），
+//     整理ESP上gk3boot的文件（指针文件、登记文件、版本目录），并在从旧布局迁移后清理旧的启动项；
 //   - EfiVars.cpp：经efivarfs读写外层启动管理器的Boot Loader Interface变量。
 //
 

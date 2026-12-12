@@ -1,11 +1,11 @@
-// Gk3Boot.cpp 的主机测试驱动。
-//   driver mkmisc <file> <streak> [event[:notified] ...]   造一份 64 KiB misc（GK3 记录在 8 KiB）
+// boot_control HAL 的主机测试驱动。
 //   driver nomisc <file>                                  造一份全零 misc（无 GK3 记录）
-//   driver dump <file>                                    打印 GK3 记录
-//   driver run                                            起线程、设触发属性、等 done，打印导出的属性
-//   driver recset <file> key=val ...                      S15：改记录 default_os= set_default= next= poweroff=0|1
-//   driver request <req>                                  S15：像 rc 那样设 request + ring=1，等 ack 并打印
-//   driver poweroff                                       S15：MarkPoweroffMain()（属性来自 GK3T_PROPS）
+//   driver mkmisc <file> <streak> [event[:notified] ...]   造一份 64 KiB misc（GK3 记录在 8 KiB，事件 slot 1、aux 0）
+//   driver s2set <file> key=val ...                       改记录的第二级版本块并重新封签：cur= trial= state=0|1|2
+//                                                         left= slot=a|b|any req=<16 位十六进制> last=0|1|2
+//   driver recver <file> <n>                              把记录的版本号改成 n 并重新封签（以后的格式）
+//   driver dump <file>                                    打印 GK3 记录（含版本块与事件）
+//   driver run                                            起线程、设触发属性、等 done，打印导出的属性（属性来自 GK3T_PROPS）
 // 假 efivarfs（EfiVars.h 的 kEfiVarsDir 被 run.sh 换成测试目录）：
 //   driver efv-set <name> <attr hex> <utf8>…              直接造文件：属性 + 各串的 UTF-16LE + 00 00（多个串 = 列表）
 //   driver efv-set-u64 <name> <hex>                       造 LoaderFeatures 那样的 8 字节小端 u64（属性 0x06）
@@ -115,22 +115,35 @@ static int Efv(int argc, char** argv) {
 }
 
 static gk3_ev_code Code(const char* n) {
-    for (int c = 0; c <= GK3_EV_RECOVERY_LOOP; c++)
+    for (int c = 0; c <= GK3_EV_S2_FALLBACK; c++)
         if (!strcmp(gk3_ev_name((gk3_ev_code)c), n)) return (gk3_ev_code)c;
     fprintf(stderr, "unknown event %s\n", n);
     exit(2);
 }
 
+static void Load(const char* path, uint8_t* m) {
+    FILE* f = fopen(path, "rb");
+    if (!f || fread(m, 1, 65536, f) != 65536) { fprintf(stderr, "cannot read %s\n", path); exit(2); }
+    fclose(f);
+}
+static void Save(const char* path, const uint8_t* m) {
+    FILE* f = fopen(path, "wb"); fwrite(m, 1, 65536, f); fclose(f);
+}
+
+static void SetVer(char out[64], const char* v) {
+    memset(out, 0, 64);
+    strncpy(out, v, 63);
+}
+
 int main(int argc, char** argv) {
+    static uint8_t m[65536];
+    uint8_t* rec = m + GK3_MISC_GK3_OFF;
     if (argc >= 2 && !strncmp(argv[1], "efv-", 4)) return Efv(argc, argv);
     if (argc >= 3 && !strcmp(argv[1], "nomisc")) {
-        static uint8_t m[65536];
-        FILE* f = fopen(argv[2], "wb"); fwrite(m, 1, sizeof m, f); fclose(f);
+        Save(argv[2], m);
         return 0;
     }
     if (argc >= 4 && !strcmp(argv[1], "mkmisc")) {
-        static uint8_t m[65536];
-        uint8_t* rec = m + GK3_MISC_GK3_OFF;
         gk3_rec_init(rec);
         gk3_rec_set_boot_streak(rec, (uint8_t)atoi(argv[3]));
         for (int i = 4; i < argc; i++) {
@@ -142,62 +155,61 @@ int main(int argc, char** argv) {
         }
         gk3_rec_seal(rec);
         memset(m + 10240, 0x5a, 2048);  // 记录之后、同一 4 KiB 块里的字节：写回时必须原样保留
-        FILE* f = fopen(argv[2], "wb"); fwrite(m, 1, sizeof m, f); fclose(f);
+        Save(argv[2], m);
         return 0;
     }
-    if (argc >= 3 && !strcmp(argv[1], "dump")) {
-        static uint8_t m[65536];
-        FILE* f = fopen(argv[2], "rb"); fread(m, 1, sizeof m, f); fclose(f);
-        uint8_t* rec = m + GK3_MISC_GK3_OFF;
-        if (gk3_rec_validate(rec) != GK3_OK) { printf("record: invalid\n"); return 0; }
-        printf("record: valid streak=%u next=%u set_default=%u default_os=%u clean_poweroff=%d\n",
-               gk3_rec_boot_streak(rec), (unsigned)gk3_rec_next(rec, nullptr), (unsigned)gk3_rec_set_default_req(rec),
-               (unsigned)gk3_rec_default_os(rec), gk3_rec_clean_poweroff(rec) ? 1 : 0);
-        gk3_event ev[GK3_EV_N];
-        uint32_t n = gk3_rec_events(rec, ev, GK3_EV_N);
-        for (uint32_t i = 0; i < n; i++)
-            printf("  ev seq=%u %s notified=%d\n", ev[i].seq, gk3_ev_name((gk3_ev_code)ev[i].code), ev[i].flags & 1);
-        bool tail_ok = true;
-        for (int i = 10240; i < 12288; i++) tail_ok &= m[i] == 0x5a;
-        printf("tail bytes 10240..12287 preserved: %s\n", tail_ok ? "yes" : "NO");
-        return 0;
-    }
-    if (argc >= 3 && !strcmp(argv[1], "recset")) {
-        static uint8_t m[65536];
-        FILE* f = fopen(argv[2], "rb"); fread(m, 1, sizeof m, f); fclose(f);
-        uint8_t* rec = m + GK3_MISC_GK3_OFF;
+    if (argc >= 3 && !strcmp(argv[1], "s2set")) {
+        Load(argv[2], m);
+        gk3_s2rec s;
+        gk3_rec_s2_get(rec, &s);
+        if (!s.present) s.trial_slot = GK3_S2_SLOT_ANY;
         for (int i = 3; i < argc; i++) {
             const char* eq = strchr(argv[i], '=');
             if (!eq) return 2;
-            int v = atoi(eq + 1);
             std::string k(argv[i], eq - argv[i]);
-            if (k == "default_os") gk3_rec_put_default_os(rec, (gk3_os)v);
-            else if (k == "set_default") gk3_rec_put_set_default_req(rec, (gk3_setdef)v);
-            else if (k == "next") gk3_rec_set_next(rec, (gk3_next_kind)v, 0);
-            else if (k == "poweroff") gk3_rec_set_flag(rec, GK3_REC_F_CLEAN_POWEROFF, v != 0);
+            const char* v = eq + 1;
+            if (k == "cur") SetVer(s.cur_ver, v);
+            else if (k == "trial") SetVer(s.trial_ver, v);
+            else if (k == "state") s.trial_state = (gk3_s2t)atoi(v);
+            else if (k == "left") s.trial_left = (uint8_t)atoi(v);
+            else if (k == "slot") s.trial_slot = !strcmp(v, "a") ? 0 : !strcmp(v, "b") ? 1 : GK3_S2_SLOT_ANY;
+            else if (k == "req") s.req_id = strtoull(v, nullptr, 16);
+            else if (k == "last") s.last_slot = (uint8_t)atoi(v);
             else return 2;
         }
+        gk3_rec_s2_put(rec, &s);
         gk3_rec_seal(rec);
-        f = fopen(argv[2], "wb"); fwrite(m, 1, sizeof m, f); fclose(f);
+        Save(argv[2], m);
         return 0;
     }
-    if (argc >= 3 && !strcmp(argv[1], "request")) {
-        gaokun3::StartBootCompletedWorker();
-        const std::string before = android::base::GetProperty("vendor.gaokun3.bootentry.ack", "");
-        // = android.hardware.boot-service.gaokun3.rc 的 on property:sys.gaokun3.bootreq=… 那两行
-        android::base::SetProperty("vendor.gaokun3.bootentry.request", argv[2]);
-        android::base::SetProperty("vendor.gaokun3.bootentry.ring", "1");
-        for (int i = 0; i < 500 && android::base::GetProperty("vendor.gaokun3.bootentry.ack", "") == before; i++)
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        printf("ack=%s\n", android::base::GetProperty("vendor.gaokun3.bootentry.ack", "<none>").c_str());
-        printf("ring=%s\n", android::base::GetProperty("vendor.gaokun3.bootentry.ring", "").c_str());
-        printf("default_pending=%s\n", android::base::GetProperty("vendor.gaokun3.bootentry.default_pending", "<unset>").c_str());
+    if (argc >= 4 && !strcmp(argv[1], "recver")) {
+        Load(argv[2], m);
+        gk3_put_le16(rec + 4, (uint16_t)atoi(argv[3]));
+        gk3_rec_seal(rec);
+        Save(argv[2], m);
         return 0;
     }
-    if (argc >= 2 && !strcmp(argv[1], "poweroff")) {
-        int rc = gaokun3::MarkPoweroffMain();
-        alarm(0);
-        printf("rc=%d\n", rc);
+    if (argc >= 3 && !strcmp(argv[1], "dump")) {
+        Load(argv[2], m);
+        if (gk3_rec_validate(rec) != GK3_OK) { printf("record: invalid (%s)\n", gk3_strerror(gk3_rec_validate(rec))); return 0; }
+        printf("record: valid streak=%u\n", gk3_rec_boot_streak(rec));
+        gk3_s2rec s;
+        gk3_rec_s2_get(rec, &s);
+        static const char* const st[] = {"none", "pending", "failed"};
+        if (!s.present)
+            printf("s2: absent\n");
+        else
+            printf("s2: cur=%s state=%s trial=%s left=%u slot=%s req=%016llx last=%u\n", s.cur_ver, st[s.trial_state],
+                   s.trial_ver, s.trial_left, s.trial_slot == 0 ? "a" : s.trial_slot == 1 ? "b" : "any",
+                   (unsigned long long)s.req_id, s.last_slot);
+        gk3_event ev[GK3_EV_N];
+        uint32_t n = gk3_rec_events(rec, ev, GK3_EV_N);
+        for (uint32_t i = 0; i < n && i < GK3_EV_N; i++)
+            printf("  ev seq=%u %s slot=%u aux=%u notified=%d\n", ev[i].seq, gk3_ev_name((gk3_ev_code)ev[i].code),
+                   ev[i].slot, ev[i].aux, ev[i].flags & 1);
+        bool tail_ok = true;
+        for (int i = 10240; i < 12288; i++) tail_ok &= m[i] == 0x5a;
+        printf("tail bytes 10240..12287 preserved: %s\n", tail_ok ? "yes" : "NO");
         return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "run")) {
@@ -206,8 +218,8 @@ int main(int argc, char** argv) {
         android::base::SetProperty("vendor.gaokun3.boot.done", "1");
         for (int i = 0; i < 500 && android::base::GetProperty("vendor.gaokun3.bootentry.done", "").empty(); i++)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        for (const char* k : {"via", "event", "notify", "bypassed", "streak", "mode", "version", "error", "done",
-                              "windows", "default", "default_pending", "menu"})
+        for (const char* k : {"version", "stage1", "event", "notify", "streak", "executor", "error", "done",
+                              "via", "mode", "bypassed", "windows", "default_pending", "menu"})
             printf("bootentry.%s=%s\n", k,
                    android::base::GetProperty(std::string("vendor.gaokun3.bootentry.") + k, "<unset>").c_str());
         printf("mounts: ro=%d rw=%d\n", g_ro_mounts.load(), g_rw_mounts.load());

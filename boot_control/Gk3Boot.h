@@ -1,5 +1,5 @@
 /*
- * 统一启动入口（gk3boot.efi）的Android侧线程与关机标记入口。
+ * gk3boot（统一启动入口）的Android侧：开机完成线程。
  * 设计详见gk3boot仓库README.md，实现说明见Gk3Boot.cpp。
  *
  * Copyright 2026 The gaokun-android contributors
@@ -10,13 +10,9 @@
 
 namespace gaokun3 {
 
-// 启动分离的后台线程：开机完成线程等待vendor.gaokun3.boot.done=1执行bless、清零boot_streak、
-// 导出事件与ESP对齐；请求线程等待vendor.gaokun3.bootentry.ring=1，将双系统请求写入GK3记录并回执ack。
+// 导出本次开机的固定信息，并启动分离的开机完成线程：等待vendor.gaokun3.boot.done=1，按本次开机走过的
+// 第一级与版本目录改写GK3记录的第二级版本块，清零boot_streak、导出事件，整理ESP上gk3boot的文件。
 // 由main()在加入binder线程池前调用一次。
 void StartBootCompletedWorker();
-
-// 由vendor rc的on shutdown通过--gk3-mark-poweroff调用（不启动binder或后台线程）：
-// 关机且默认系统为Windows时置clean_poweroff。始终返回0，避免阻塞关机流程。
-int MarkPoweroffMain();
 
 }  // namespace gaokun3
