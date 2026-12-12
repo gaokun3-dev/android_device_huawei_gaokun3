@@ -359,37 +359,59 @@ bool EntryValue(const std::string& content, const std::string& key, std::string*
     return false;
 }
 
-// efi行指向/EFI/gk3boot/<ver>/...时的<ver>（涵盖用户自建的条目，所以容许行首空白；vfat不分大小写，与systemd-boot
-// 的匹配方式一致）。
-std::string EfiDirOf(const std::string& content) {
-    for (const auto& raw : android::base::Split(content, "\n")) {
-        std::string line = android::base::Trim(raw);
-        if (!StartsWith(line, "efi") || line.size() < 4 || (line[3] != ' ' && line[3] != '\t')) continue;
-        std::string path = android::base::Trim(line.substr(3));
-        std::replace(path.begin(), path.end(), '\\', '/');
-        static const std::string kPfx = "/EFI/gk3boot/";
-        if (path.size() <= kPfx.size() || strncasecmp(path.c_str(), kPfx.c_str(), kPfx.size()) != 0) return "";
-        std::string rest = path.substr(kPfx.size());
-        size_t slash = rest.find('/');
-        return slash == std::string::npos ? "" : rest.substr(0, slash);
-    }
-    return "";
+// BLS条目的一行按外层的读法拆成键与值（systemd-boot的line_get_key_value、Visor的bls_field）：去掉首尾的空格与Tab，键是
+// 第一个空格或Tab之前的部分，值是其后跳过空格与Tab的部分。空行、#开头的行与没有值的行返回false，外层也不读它们。
+bool BlsKeyValue(const std::string& line, std::string* key, std::string* value) {
+    auto blank = [](char c) { return c == ' ' || c == '\t'; };
+    size_t a = 0, b = line.size();
+    while (a < b && blank(line[a])) a++;
+    while (b > a && blank(line[b - 1])) b--;
+    if (a == b || line[a] == '#') return false;
+    size_t k = a;
+    while (k < b && !blank(line[k])) k++;
+    if (k == b) return false;
+    size_t v = k;
+    while (v < b && blank(line[v])) v++;
+    *key = line.substr(a, k - a);
+    *value = line.substr(v, b - v);
+    return true;
 }
 
-// gk3-android.conf能经第一级启动Android：第一个efi行指向/EFI/gk3boot/gk3boot.efi（反斜杠按斜杠算、不分大小写，与EfiDirOf
-// 和外层的匹配方式一致）。空的、半截的（postinstall或安装器写入时断电）或efi行被改掉的都不算：迁移清理删掉旧条目之后，
-// 外层只能经它启动Android。
+// gk3-android.conf能经第一级启动Android（postinstall的android_entry_ok与此相同）。迁移清理删掉旧条目之后，外层只能经它
+// 启动Android，所以按外层读条目的方式核对：以LF分行、去掉行尾的一个CR，各行按BlsKeyValue取键与值，要求
+//   - 有title行：Visor丢弃没有title的条目；
+//   - 至少有一个efi行，且每个efi行都指向/EFI/gk3boot/gk3boot.efi（反斜杠按斜杠算、不分大小写）：同一个键出现多次时，
+//     systemd-boot用最后一个，Visor用第一个；
+//   - 没有linux、uki行：systemd-boot见到linux行就改按它加载，Visor有linux行时只用它，uki行算作efi行；
+//   - architecture行都是aa64（不分大小写），否则两个外层都丢弃这个条目；
+//   - 文件里没有NUL，去掉行尾的CR之后行内没有CR，也没有整行加了双引号的行：外层读到NUL就停下；systemd-boot把CR当作换行，
+//     Visor丢掉CR之后的部分；Visor去掉整行两端的双引号之后照常读这一行，systemd-boot不读。没有这三种情形时，两个外层读到的
+//     行与这里相同。
+// 空的、写到一半的（postinstall或安装器写入时断电）与被改过的条目由此都不算。
 bool AndroidEntryUsable() {
     std::string content;
     if (!android::base::ReadFileToString(EntriesDir() + "/" + kAndroidEntry, &content)) return false;
-    for (const auto& raw : android::base::Split(content, "\n")) {
-        std::string line = android::base::Trim(raw);
-        if (!StartsWith(line, "efi") || line.size() < 4 || (line[3] != ' ' && line[3] != '\t')) continue;
-        std::string path = android::base::Trim(line.substr(3));
-        std::replace(path.begin(), path.end(), '\\', '/');
-        return strcasecmp(path.c_str(), "/EFI/gk3boot/gk3boot.efi") == 0;
+    if (content.find('\0') != std::string::npos) return false;
+    bool title = false;
+    int efi = 0;
+    for (std::string line : android::base::Split(content, "\n")) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.find('\r') != std::string::npos) return false;
+        std::string key, value;
+        if (!BlsKeyValue(line, &key, &value)) continue;
+        if (key[0] == '"' && value.back() == '"') return false;
+        if (key == "title") {
+            title = true;
+        } else if (key == "efi") {
+            std::replace(value.begin(), value.end(), '\\', '/');
+            if (strcasecmp(value.c_str(), "/EFI/gk3boot/gk3boot.efi") != 0) return false;
+            efi++;
+        } else if (key == "linux" || key == "uki" ||
+                   (key == "architecture" && strcasecmp(value.c_str(), "aa64") != 0)) {
+            return false;
+        }
     }
-    return false;
+    return title && efi > 0;
 }
 
 bool IsHex32(const std::string& s) {
@@ -558,8 +580,11 @@ std::set<std::string> OldEntries(bool log) {
     return doomed;
 }
 
-// 删除条目之后仍在的.conf是否引用了ESP上的某个目录（不分大小写；与EfiDirOf相同，反斜杠按斜杠算：条目里的路径写成
-// \<mid>\android\slot_a\Image也能启动，OldEntries把这样的直连条目当作用户改过的保留下来，它用的目录也要留着）。
+// 删除条目之后仍在的.conf是否引用了ESP上的某个目录（esp_dir形如"/<mid>/android/"、"/EFI/gk3boot/<ver>/"）：文件里任何
+// 地方出现这个路径都算，不按键解析。外层取哪一行各不相同（同一个键出现多次时systemd-boot用最后一个efi或linux行，Visor用
+// 第一个、uki行算作efi行；systemd-boot还把CR当作换行、去掉值两端的引号），多算只会多保留一个目录。反斜杠按斜杠算、连续的
+// 斜杠算一个（systemd-boot的convert_efi_path：路径写成\<mid>\android\slot_a\Image或//EFI//gk3boot//<ver>//gk3boot.efi
+// 也能启动，OldEntries把前一种直连条目当作用户改过的保留下来，它用的目录也要留着），不分大小写（vfat）。
 bool Referenced(const std::set<std::string>& doomed, const std::string& esp_dir) {
     const std::string needle = Lower(esp_dir);
     for (const auto& n : ListDir(EntriesDir())) {
@@ -567,6 +592,8 @@ bool Referenced(const std::set<std::string>& doomed, const std::string& esp_dir)
         std::string content;
         if (!android::base::ReadFileToString(EntriesDir() + "/" + n, &content)) continue;
         std::replace(content.begin(), content.end(), '\\', '/');
+        content.erase(std::unique(content.begin(), content.end(), [](char a, char b) { return a == '/' && b == '/'; }),
+                      content.end());
         if (Lower(content).find(needle) != std::string::npos) return true;
     }
     return false;
@@ -601,7 +628,7 @@ bool StripDefaultLine(Pass* p) {
     return WriteFileAtomic(p, path, out);
 }
 
-// 迁移清理（只在经第一级、加载的就是当前版本、且gk3-android.conf存在时）。按顺序：
+// 迁移清理（只在经第一级、加载的就是当前版本、且gk3-android.conf能经第一级启动时，见AndroidEntryUsable）。按顺序：
 //   1. loader.conf里我们的default行；
 //   2. 旧的入口、暂存、上一版与执行端条目；
 //   3. 直连条目（linux行恰为/<mid>/android/slot_<x>/Image；改过的保留）与改名为.disabled的直连条目；
@@ -633,19 +660,6 @@ bool MigrationCleanup(Pass* p, std::set<std::string>* doomed) {
     return true;
 }
 
-// 仍在的条目（.conf，doomed里的不算）的efi行所在的版本目录，转小写。
-std::set<std::string> EntryVersionDirs(const std::set<std::string>& doomed) {
-    std::set<std::string> dirs;
-    for (const auto& n : ListDir(EntriesDir())) {
-        if (!EndsWith(n, ".conf") || doomed.count(n)) continue;
-        std::string content;
-        if (!android::base::ReadFileToString(EntriesDir() + "/" + n, &content)) continue;
-        const std::string d = EfiDirOf(content);
-        if (!d.empty()) dirs.insert(Lower(d));
-    }
-    return dirs;
-}
-
 // 指针文件里的版本，读法与第一级相同：去掉最后一个LF，须合版本串规则；没有或不合规时返回空串。
 std::string PointerVersion() {
     std::string have;
@@ -659,12 +673,12 @@ std::string PointerVersion() {
 // 采纳下一份登记时它就被覆盖；目录若还留在ESP上，下一次试启动再失败、记录里又没有当前版本与指针文件时，扫描会不扣次数
 // 地加载这个失败过的版本，它若开机即卡死，每次开机都重复。回收（Reclaim）只在经第一级加载当前版本时做，迁移失败后经
 // 0.3.0启动、经直连条目启动或停在终止路径的设备都等不到，所以这一步不看是否经第一级。当前版本、指针文件所指的版本、
-// 未被采纳的登记里的版本与仍被条目的efi行引用的目录不删。
+// 未被采纳的登记里的版本与仍被条目引用的目录（Referenced）不删。
 bool DropFailedTrial(Pass* p, const gk3_s2rec& b, const TrialFile& t) {
     if (b.trial_state != GK3_S2T_FAILED || !gk3_s2_ver_ok(b.trial_ver)) return true;
     if (gk3_s2_ver_eq(b.trial_ver, b.cur_ver) || gk3_s2_ver_eq(b.trial_ver, PointerVersion().c_str()) ||
         (t.valid && t.req.id != b.req_id && gk3_s2_ver_eq(b.trial_ver, t.req.ver)) ||
-        EntryVersionDirs({}).count(Lower(b.trial_ver)))
+        Referenced({}, std::string("/EFI/gk3boot/") + b.trial_ver + "/"))
         return true;
     for (const auto& n : ListDir(Gk3Dir())) {
         const std::string path = Gk3Dir() + "/" + n;
@@ -676,17 +690,18 @@ bool DropFailedTrial(Pass* p, const gk3_s2rec& b, const TrialFile& t) {
     return true;
 }
 
-// 回收版本目录：保留当前版本、进行中的试启动版本、未被采纳的登记文件里的版本，以及仍在的条目的efi行所在的版本目录，
-// 删除EFI/gk3boot/下其余名字合gk3_s2_ver_ok的子目录（保留名current、trial、log、probe等不合规，不会被删）。
-// 失败或作废的试启动目录也在这里删除，记录里的trial_ver照旧保留。
+// 回收版本目录：保留当前版本、进行中的试启动版本、未被采纳的登记文件里的版本，以及仍被条目引用的版本目录（Referenced，
+// doomed里的条目不算），删除EFI/gk3boot/下其余名字合gk3_s2_ver_ok的子目录（保留名current、trial、log、probe等不合规，
+// 不会被删）。失败或作废的试启动目录也在这里删除，记录里的trial_ver照旧保留。
 bool Reclaim(Pass* p, const gk3_s2rec& b, const TrialFile& t, const std::set<std::string>& doomed) {
-    std::set<std::string> keep = EntryVersionDirs(doomed);
-    keep.insert(Lower(b.cur_ver));
+    std::set<std::string> keep = {Lower(b.cur_ver)};
     if (b.trial_state == GK3_S2T_PENDING && b.trial_ver[0]) keep.insert(Lower(b.trial_ver));
     if (t.valid && t.req.id != b.req_id) keep.insert(Lower(t.req.ver));
     for (const auto& n : ListDir(Gk3Dir())) {
         const std::string path = Gk3Dir() + "/" + n;
-        if (!gk3_s2_ver_ok(n.c_str()) || keep.count(Lower(n)) || !IsDir(path)) continue;
+        if (!gk3_s2_ver_ok(n.c_str()) || keep.count(Lower(n)) || !IsDir(path) ||
+            Referenced(doomed, "/EFI/gk3boot/" + n + "/"))
+            continue;
         if (!p->dry) LOG(INFO) << "gk3boot: reclaiming EFI/gk3boot/" << n << "/ (no longer needed)";
         if (!RemoveDir(p, path)) return false;
     }
@@ -742,7 +757,7 @@ EspResult OnePass(Pass* p, const BootInfo& bi, const gk3_s2rec& b) {
     } else if (!AndroidEntryUsable()) {
         if (!p->dry)
             LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry
-                       << " has no efi line pointing to /EFI/gk3boot/gk3boot.efi; not cleaning up";
+                       << " would not boot the first stage /EFI/gk3boot/gk3boot.efi; not cleaning up";
         r.error = "entry-unusable";
     } else if (!MigrationCleanup(p, &doomed)) {
         r.error = "cleaning up the old boot entries failed";

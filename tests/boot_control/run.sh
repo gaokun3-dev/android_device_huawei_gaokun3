@@ -16,11 +16,12 @@
 #
 # R：开机完成时 GK3 记录第二级版本块的判定（提交、作废后标失败并保留 trial_ver、不动、失败时不改记录且不论是否经第一级、
 #    失败时照样接管、记录丢了版本块时接管），指针文件补写，登记文件按 req_id 删除或保留，版本目录回收（保留当前版本、
-#    进行中的试启动、未采纳的登记、用户条目引用的目录；不经第一级时不回收），失败的试启动目录不论是否经第一级都删除（当前版本、
-#    指针、未采纳的登记、条目引用的除外；记录里的 FAILED 保留），清 streak 与事件、通知名单，正常开机只读挂一次、零写入。
+#    进行中的试启动、未采纳的登记、条目里任何地方提到的 /EFI/gk3boot/<ver>/；不经第一级时不回收），失败的试启动目录不论是否
+#    经第一级都删除（当前版本、指针、未采纳的登记、条目提到的除外；记录里的 FAILED 保留），清 streak 与事件、通知名单，
+#    正常开机只读挂一次、零写入。
 # M：从旧布局迁移之后的清理（loader.conf 只删我们的 default 行且其余字节不变、先于删条目；旧条目、直连条目（linux 行
-#    改过的保留）、救援与 recovery 条目、ESP 副本、空的 <mid>/、旧布局的 LoaderEntryDefault），gk3-android.conf 缺失时
-#    不清理，清理之后同一次开机回收旧版本目录。
+#    改过的保留）、救援与 recovery 条目、ESP 副本、空的 <mid>/、旧布局的 LoaderEntryDefault），gk3-android.conf 缺失或
+#    不能经第一级启动时不清理（判定用例在 android-entry-cases.sh，与 postinstall 的测试共用），清理之后同一次开机回收旧版本目录。
 # B：启动管理器变量：开机预置 OneShot、关机时只在值等于 self 时删除、五类请求、android-pending（BCB 非空、当前槽未标成功）、
 #    no-bli、缺功能位、序号越界、immutable 桩被调用、超过 91 字节的 ID 跳过、不认识的请求、写失败与 efivarfs 没挂上。
 # P：属性导出（HAL 启动后与开机完成后），rc 的 35 个触发器与 on shutdown。
@@ -190,6 +191,9 @@ fresh V0 V1; cur V0; rec cur=V0 trial=V1 state=2 left=0 slot=b req=5858585858585
 printf 'title test\nefi /EFI/gk3boot/V1/gk3boot.efi\n' > "$TE/my-v1.conf"
 S0=$(snap); boot "" "" 0 b
 chk "用户条目的 efi 行指向 V1 ⇒ 保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+printf 'title test\nefi /EFI/gk3boot/V0/gk3boot.efi\nefi /EFI/gk3boot/V1/gk3boot.efi\n' > "$TE/my-v1.conf"
+S0=$(snap); boot "" "" 0 b
+chk "V1 在第二个 efi 行（systemd-boot 用最后一个）⇒ 同样保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
 
 echo "═ R6 记录没有当前版本、V1 已失败，第一级按指针或扫描加载 V0（经第一级、不是试启动）⇒ 接管 cur_ver=V0，FAILED 照旧"
 fresh V0 V1; trialf V1 b 6666666666666666
@@ -224,6 +228,15 @@ mkdir -p "$GD/log" "$GD/probe" "$GD/bad name" "$GD/x.new"; echo l > "$GD/log/boo
 boot $S1 V0 0 a
 chk "V7、V8 保留，V9 回收" '[ -d "$GD/V7" ] && [ -d "$GD/V8" ] && [ ! -e "$GD/V9" ]'
 chk "log/、probe/、bad name/、x.new/、文件 V10 与 current.new 都在" '[ -f "$GD/log/boot-0.txt" ] && [ -d "$GD/probe" ] && [ -d "$GD/bad name" ] && [ -d "$GD/x.new" ] && [ -f "$GD/V10" ] && [ -f "$GD/current.new" ]'
+
+echo "═ R10b 不只第一个 efi 行：条目里任何地方出现 /EFI/gk3boot/<ver>/ 都保留（外层取的行不同）；没有条目提到的照常回收"
+fresh V0 V1 V2 V3 V4 V5 V6; cur V0; rec cur=V0
+printf 'title t\nefi /EFI/gk3boot/V1/gk3boot.efi\nefi /EFI/gk3boot/V2/gk3boot.efi\n' > "$TE/my-two.conf"        # systemd-boot 用最后一个 efi 行
+printf 'title t\nlinux /EFI/gk3boot/V3/gk3boot.efi\n' > "$TE/my-linux.conf"                                    # linux 行照样加载
+printf 'title t\nuki \\EFI\\gk3boot\\V4\\gk3boot.efi\n' > "$TE/my-uki.conf"                                     # Visor 把 uki 行当作 efi 行
+printf 'title t\nefi "//EFI//gk3boot//v5//gk3boot.efi"\n' > "$TE/my-quoted.conf"                               # systemd-boot 去掉引号、合并斜杠
+boot $S1 V0 0 a
+chk "V1–V5 保留、V6 回收" '[ "$(gls)" = "V0 V1 V2 V3 V4 V5 current gk3boot.efi " ] && [ -z "$(p error)" ]'
 
 echo "═ R11 正常开机（经第一级加载当前版本、指针一致、没有登记文件、没有旧布局）⇒ 只读挂一次、ESP 与 misc 都没变"
 fresh V0; cur V0; rec cur=V0
@@ -351,25 +364,31 @@ chk "error 含 entry-missing、cur=V1" 'echo "$(p error)" | grep -q entry-missin
 chk "loader.conf、条目、ESP 副本都没动；LoaderEntryDefault 还在" 'cmp -s "$T/lc.old" "$T/esp/loader/loader.conf" && [ -f "$TE/gk3boot-android-a.conf" ] && [ -f "$TE/$MID-android-b.conf" ] && [ -d "$T/esp/$MID/android" ] && [ "$(efhex LoaderEntryDefault)" != absent ]'
 chk "0.3.0 保留、V1 在" '[ "$(gls)" = "0.3.0 V1 current gk3boot.efi " ]'
 
-for m in empty partial noefi linux; do
-    echo "═ M3b gk3-android.conf 在、但不能经第一级启动（$m）⇒ 不清理、error 记 entry-unusable；旧条目照旧能启动 Android"
-    mfresh
-    case $m in
-        empty) : > "$TE/gk3-android.conf" ;;
-        partial) printf 'title      Android\nsort-key   0gk3\nef' > "$TE/gk3-android.conf" ;;       # 写到一半断电
-        noefi) printf 'title      Android\nsort-key   0gk3\n' > "$TE/gk3-android.conf" ;;
-        linux) printf 'title      Android\nefi        /EFI/gk3boot/0.3.0/gk3boot.efi\n' > "$TE/gk3-android.conf" ;;  # 指向别处
-    esac
-    printf "${LC0}default *-android-b.conf\n" > "$T/lc.old"
-    boot $S1 V1 1 b
-    chk "error 含 entry-unusable、提交照做（cur=V1）" 'echo "$(p error)" | grep -q entry-unusable && [ "$(s2f cur)" = V1 ]'
-    chk "loader.conf、旧条目、直连条目、ESP 副本都没动" 'cmp -s "$T/lc.old" "$T/esp/loader/loader.conf" && [ -f "$TE/gk3boot-android-a.conf" ] && [ -f "$TE/$MID-android-b.conf" ] && [ -d "$T/esp/$MID/android" ]'
+# M3b：gk3-android.conf 的各种写法（用例表与 postinstall 的 O6b 共用）。能经第一级启动的照常清理；不能的（空的、写到一半
+# 断电留下的、被改过的）不清理、error 记 entry-unusable，旧条目照旧能启动 Android
+. "$H/android-entry-cases.sh"
+mkdir -p "$B/entry-cases"; mapfile -t CASES < <(entry_cases "$B/entry-cases")
+[ "${#CASES[@]}" -ge 30 ] || bad "M3b 的用例表没有生成（${#CASES[@]} 项）"
+for c in "${CASES[@]}"; do
+    read -r name want what <<< "$c"
+    mfresh; cp "$B/entry-cases/$name.conf" "$TE/gk3-android.conf"; printf "${LC0}default *-android-b.conf\n" > "$T/lc.old"
+    if [ "$want" = 1 ]; then
+        echo "═ M3b gk3-android.conf：${what}（$name）⇒ 能经第一级启动，照常清理"
+        boot $S1 V1 1 b
+        chk "清理做完、error 空、gk3-android.conf 原样" '[ ! -e "$TE/gk3boot-android-a.conf" ] && [ ! -e "$T/esp/$MID" ] && [ -z "$(p error)" ] && cmp -s "$B/entry-cases/$name.conf" "$TE/gk3-android.conf"'
+    else
+        echo "═ M3b gk3-android.conf：${what}（$name）⇒ 不能经第一级启动，不清理、error 记 entry-unusable"
+        boot $S1 V1 1 b
+        chk "error 含 entry-unusable、提交照做（cur=V1）" 'echo "$(p error)" | grep -q entry-unusable && [ "$(s2f cur)" = V1 ]'
+        chk "loader.conf、旧条目、直连条目、ESP 副本都没动" 'cmp -s "$T/lc.old" "$T/esp/loader/loader.conf" && [ -f "$TE/gk3boot-android-a.conf" ] && [ -f "$TE/$MID-android-b.conf" ] && [ -d "$T/esp/$MID/android" ]'
+    fi
 done
 
-echo "═ M3c gk3-android.conf 的 efi 行写成反斜杠、大写（外层照样能启动）⇒ 照常清理"
-mfresh; printf 'title      Android\nsort-key   0gk3\nefi        \\EFI\\GK3BOOT\\GK3BOOT.EFI\n' > "$TE/gk3-android.conf"
+echo "═ M3c gk3-android.conf 的后一个 efi 行指向 0.3.0（systemd-boot 用最后一个）、别的条目都不引用 0.3.0 ⇒ 不清理，0.3.0 也不回收"
+mfresh; rm "$TE/gk3prev-android-b.conf" "$TE/gk3boot-tools.conf"
+printf 'title      Android\nsort-key   0gk3\nefi        /EFI/gk3boot/gk3boot.efi\nefi        /EFI/gk3boot/0.3.0/gk3boot.efi\n' > "$TE/gk3-android.conf"
 boot $S1 V1 1 b
-chk "清理做完、error 空" '[ ! -e "$TE/gk3boot-android-a.conf" ] && [ ! -e "$T/esp/$MID" ] && [ -z "$(p error)" ]'
+chk "error 含 entry-unusable、旧条目在、0.3.0 与 V1 都在" 'echo "$(p error)" | grep -q entry-unusable && [ -f "$TE/gk3boot-android-a.conf" ] && [ "$(gls)" = "0.3.0 V1 current gk3boot.efi " ]'
 
 echo "═ M4 loader.conf 是 CRLF、default 行前后有空白、最后一行没有换行 ⇒ 只删两行我们的 default，其余字节不变"
 fresh V0; cur V0; rec cur=V0
