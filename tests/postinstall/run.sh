@@ -5,7 +5,9 @@
 #
 # 做法（harness.sh）：脚本原样拷出来，只把 /dev/block/by-name/、/dev/urandom、/mnt/gaokun3_ota_esp、/mnt/gaokun3_esp_probe
 # 换成测试目录；mount / umount / df / stat / sync / toybox 用桩（mount 不真挂，ESP 就是个目录），解包器换成写死内容的桩，
-# /dev/urandom 默认读出 01 23 45 67 89 ab cd ef（登记文件的 id 因此是 0123456789abcdef）。
+# /dev/urandom 默认读出 01 23 45 67 89 ab cd ef（登记文件的 id 因此是 0123456789abcdef）。sync 与 mv 的桩把调用顺序记进
+# ops.log，synced 据此检查改名到 EFI/gk3boot/ 下与 loader/entries/gk3*.conf 的文件都在写好之后、改名之前 sync 过
+# （N1、O1、O6b）。
 # 每个场景用 mksh（设备上的 /system/bin/sh 是 mksh）、dash、ksh 各跑一遍 —— 找不到的 shell 跳过。
 # GK3_PI_SHELLS="…" 换一组（可以是绝对路径，例如一个把脚本交给容器里 busybox sh 的包装脚本）。
 #
@@ -86,6 +88,14 @@ slot=b
 tries=3
 id=0123456789abcdef"
 noleft() { ! find "$P/run/esp" -name '*.new' | grep -q .; }
+# 改名到 EFI/gk3boot/ 下或 loader/entries/gk3*.conf 的每个 .new，之前都有一次 sync 已经看到它、内容与改名时相同（写好之后、
+# 改名之前 sync 过；harness 的 sync 桩与 mv 桩记在 ops.log）。打印这样的改名有几次；有没 sync 过的，先打印"unsynced <目标>"。
+synced() {
+    awk '$1 == "new" { seen[$2 " " $3 " " $4] = 1; next }
+         $1 == "mv" && $2 ~ /\.new$/ && ($3 ~ /^EFI\/gk3boot\// || $3 ~ /^loader\/entries\/gk3[^\/]*\.conf$/) {
+             n++; if (!(($2 " " $4 " " $5) in seen)) print "unsynced " $3 }
+         END { print n + 0 }' "$P/run/ops.log"
+}
 # gk3-android.conf 的判定用例（与 tests/boot_control/run.sh 的 M3b 共用）
 . "$H/../boot_control/android-entry-cases.sh"
 mkdir -p "$P/entry-cases"; mapfile -t CASES < <(entry_cases "$P/entry-cases")
@@ -123,6 +133,7 @@ chk "登记文件逐字节（4.5 的格式，slot=b、tries=3、id 取 /dev/uran
 x" ]'
 chk "原有文件一个没变（第一级、0.3.9、current、条目、BOOTAA64.EFI）" '[ "$(snap "$P/run/esp" | grep -v -e "/$V1/" -e "/trial$")" = "$N0" ]'
 chk "没有内核副本" '! ls "$P/run/esp" | grep -q "$MID"'
+chk "改名之前都已 sync：版本目录的两个文件、登记文件，共 3 次" '[ "$(synced)" = 3 ]'
 
 echo "  N2 新布局、current 已是 $V1、版本目录逐字节相同 ⇒ 不写、不登记"
 scn n2 "$V1" "$V1"; cp "$EFI" "$P/sc-n2/esp/EFI/gk3boot/$V1/gk3boot.efi"; N0=$(snap "$P/sc-n2/esp"); go n2
@@ -194,6 +205,7 @@ chk "gk3boot-android-b.conf 只换 efi 行、删 version 行，其余逐字节" 
 chk "a 的 +3 改写成不带计数的 gk3boot-android-a.conf，原名删除" '[ "$(cat "$E/gk3boot-android-a.conf")" = "$(migrated a)" ] && [ ! -e "$E/gk3boot-android-a+3.conf" ]'
 chk "条目 = gk3-android、a、b、tools、gk3prev（.staged 删除）" '[ "$(gk)" = "gk3-android.conf gk3boot-android-a.conf gk3boot-android-b.conf gk3boot-tools.conf gk3prev-android-b.conf " ]'
 chk "gk3prev、gk3boot-tools.conf、loader.conf 一字未改；没有 .new" '[ "$(md5q "$E/gk3prev-android-b.conf")" = "$PR0" ] && [ "$(md5q "$E/gk3boot-tools.conf")" = "$TL0" ] && [ "$(md5q "$P/run/esp/loader/loader.conf")" = "$LC0" ] && noleft'
+chk "改名之前都已 sync：指针文件、版本目录的两个文件、登记文件、第一级、gk3-android.conf、两槽的旧入口条目，共 8 次" '[ "$(synced)" = 8 ]'
 rm -rf "$P/o1-esp"; cp -R "$P/run/esp" "$P/o1-esp"
 
 echo "  O1b 在 O1 的结果上再跑一次（同一份 vendor）⇒ 幂等：ESP 一字不变"
@@ -233,9 +245,9 @@ for c in "${CASES[@]}"; do
     sc o6b "$V1"; oldent o6b gk3boot-android-b.conf "$V0" b; cp "$P/entry-cases/$name.conf" "$P/sc-o6b/esp/loader/entries/gk3-android.conf"
     go o6b
     if [ "$want" = 1 ]; then
-        chk "${what}（$name）⇒ RC=0、原样、没有 WARNING" '[ "$RC" = 0 ] && cmp -s "$P/entry-cases/$name.conf" "$E/gk3-android.conf" && ! echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf"'
+        chk "${what}（$name）⇒ RC=0、原样、没有 WARNING；其余 7 次改名之前都已 sync" '[ "$RC" = 0 ] && cmp -s "$P/entry-cases/$name.conf" "$E/gk3-android.conf" && ! echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf" && [ "$(synced)" = 7 ]'
     else
-        chk "${what}（$name）⇒ RC=0、换成 71 字节的正文、日志有 WARNING" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf would not boot the first stage"'
+        chk "${what}（$name）⇒ RC=0、换成 71 字节的正文、日志有 WARNING；连同它 8 次改名之前都已 sync" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf would not boot the first stage" && [ "$(synced)" = 8 ]'
     fi
 done
 

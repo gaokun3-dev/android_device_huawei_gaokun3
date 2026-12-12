@@ -5,6 +5,7 @@
 # 内容为 none 时 /dev/urandom 不存在，脚本改用时间与 $RANDOM 生成登记文件的 id）。
 # 环境变量：GK3_PI_CMDLINE / GK3_PI_FIRST_STAGE（解包器的输出）、FREE_KB（df 报的剩余空间）、
 #           GK3_PI_FAIL_CP=<后缀>（目标以它结尾的 cp 失败）、GK3_PI_FAIL_MV=<后缀>（目标以它结尾的 mv 失败）。
+# sync 与 mv 的调用顺序记在 $GK3_PI_WORK/run/ops.log（格式见 sync 桩）。
 set -u
 SH=$1; SC=$2; SLOT=${3:-1}
 W=${GK3_PI_WORK:?}
@@ -57,8 +58,12 @@ cat > "$R/stub/toybox" <<'EOF'
 #!/bin/sh
 exit 1
 EOF
-cat > "$R/stub/sync" <<'EOF'
+# 操作记录 $R/ops.log（run.sh 的 synced 据此检查改名之前已 sync）：sync 桩记一行 sync，再把当时 ESP 上的每个 *.new 记成
+# "new <路径> <cksum>"；mv 桩记 "mv <源> <目标> <源的 cksum>"。路径相对 ESP。
+cat > "$R/stub/sync" <<EOF
 #!/bin/sh
+echo sync >> "$R/ops.log"
+find "$R/esp" -name '*.new' -type f | LC_ALL=C sort | while read -r f; do echo "new \${f#$R/esp/} \$(cksum < "\$f")"; done >> "$R/ops.log"
 exit 0
 EOF
 # GK3_PI_FAIL_CP=<后缀>：目标以它结尾的 cp 失败（模拟 ESP 写满 / 介质出错），别的照常交给真 cp
@@ -71,16 +76,18 @@ case "\$last" in *"$GK3_PI_FAIL_CP") echo "cp: \$last: No space left on device" 
 exec "$REALCP" "\$@"
 EOF
 fi
-# GK3_PI_FAIL_MV=<后缀>：目标以它结尾的 mv 失败（改名时出错），别的照常交给真 mv
-if [ -n "${GK3_PI_FAIL_MV:-}" ]; then
-    REALMV=$(command -v mv)
-    cat > "$R/stub/mv" <<EOF
+# mv 桩：记进 ops.log 之后交给真 mv；GK3_PI_FAIL_MV=<后缀>：目标以它结尾的 mv 失败（改名时出错）
+REALMV=$(command -v mv)
+FAILMV=""
+[ -n "${GK3_PI_FAIL_MV:-}" ] &&
+    FAILMV="case \"\$dst\" in *\"$GK3_PI_FAIL_MV\") echo \"mv: \$dst: Input/output error\" >&2; exit 1 ;; esac"
+cat > "$R/stub/mv" <<EOF
 #!/bin/sh
-for a in "\$@"; do last=\$a; done
-case "\$last" in *"$GK3_PI_FAIL_MV") echo "mv: \$last: Input/output error" >&2; exit 1 ;; esac
+for a in "\$@"; do src=\$dst; dst=\$a; done
+echo "mv \${src#$R/esp/} \${dst#$R/esp/} \$([ -f "\$src" ] && cksum < "\$src")" >> "$R/ops.log"
+$FAILMV
 exec "$REALMV" "\$@"
 EOF
-fi
 chmod +x "$R/stub/"*
 PATH="$R/stub:$PATH" "$SH" "$R/bin/gaokun3-ota-postinstall.sh" "$SLOT" 3>&1
 echo "RC=$?"
