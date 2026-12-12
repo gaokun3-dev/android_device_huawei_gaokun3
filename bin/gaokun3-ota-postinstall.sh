@@ -397,7 +397,7 @@ id=$_id
     log "registered gk3boot $GV (slot _$SUFFIX, 3 tries, id $_id): unless the GK3 record already holds $GV as the current version, the first stage tries it at the next boot and it becomes the current version once the new system finishes booting"
 }
 
-# ── 旧布局：第一级与gk3-android.conf（都只在不存在时写）──
+# ── 旧布局：第一级（只在不存在时写）与gk3-android.conf（不存在或不能经第一级启动Android时写）──
 ANDROID_ENTRY='title      Android
 sort-key   0gk3
 efi        /EFI/gk3boot/gk3boot.efi
