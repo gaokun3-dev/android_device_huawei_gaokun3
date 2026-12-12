@@ -13,6 +13,7 @@
 # 读写）；主机 libc 可能没有的 O_DIRECT / TEMP_FAILURE_RETRY 由 shim.h 补。ASan + UBSan。HAL 用到 <linux/fs.h>，只能在 Linux 上编。
 # 假 efivarfs 是一个目录（EfiVars.h 的 kEfiVarsDir 换成 $T/efivars），文件按"4 字节属性 + 数据"存放；shim.h 把
 # FS_IOC_GETFLAGS / SETFLAGS 换成记录调用次数的桩，用文件的写权限位表示 immutable（V 组）。
+# E 组另编一个小程序：真的 EspSlot.cpp，块设备换成目录、mount 换成 espshim.h 的桩（指向它的符号链接），测找 ESP 的规则。
 # 场景（S1–S14）覆盖：零写入（只读挂）、首次部署、bless、清 streak 与事件、升级轮换成 gk3prev、
 # 未祝福的旧版不升格、模式切换、.staged 激活、OTA 回滚丢弃 .staged、off 撤除、实验条目与 log/ 不回收、
 # 非法模式、缺直连条目、vendor 没带入口、观察模式的 cmdline fallback、ESP 挂不上。
@@ -56,6 +57,16 @@ clang++ "${CXXF[@]}" -c "$B/src/EfiVars.cpp" -o "$B/EfiVars.o"
 clang++ "${CXXF[@]}" -c "$H/espstub.cpp" -o "$B/espstub.o"
 clang++ "${CXXF[@]}" -c "$H/driver.cpp" -o "$B/driver.o"
 clang++ -fsanitize=address,undefined "$B"/*.o -o "$D"
+# E 组：真的 EspSlot.cpp（找 ESP 的规则），块设备与挂载点换成测试目录，mount / umount 换成 espshim.h 的桩
+mkdir -p "$B/esrc"
+sed -e "s#\"/dev/block#\"$T/dev/block#g" -e "s#\"/mnt/gaokun3_esp_probe\"#\"$T/mnt/probe\"#" "$BC/EspSlot.cpp" > "$B/esrc/EspSlot.cpp"
+[ "$(grep -c "$T/" "$B/esrc/EspSlot.cpp")" -ge 5 ] || { echo "EspSlot.cpp 的路径替换没生效"; exit 1; }
+sed -e "s#\"/mnt/gaokun3_esp\"#\"$T/mnt/esp\"#" "$BC/EspSlot.h" > "$B/esrc/EspSlot.h"
+EXXF=(-std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined
+      -include "$H/espshim.h" -I"$H/stub" -I"$B/esrc")
+clang++ "${EXXF[@]}" -c "$B/esrc/EspSlot.cpp" -o "$B/esrc/EspSlot.o"
+clang++ "${EXXF[@]}" -c "$H/espdrv.cpp" -o "$B/esrc/espdrv.o"
+clang++ -fsanitize=address,undefined "$B/esrc/EspSlot.o" "$B/esrc/espdrv.o" -o "$B/espdrv"
 set +e
 MID=8a29534fa802480d9fbb71aa18c01d7b
 PASS=0; FAIL=0
@@ -390,6 +401,38 @@ efv efv-mounted
 chk "假 efivarfs ⇒ mounted=1" '[ "$(evp mounted)" = 1 ]'
 OUT=$(GK3T_NO_EFIVARFS=1 "$D" efv-mounted 2>>"$T/log")
 chk "GK3T_NO_EFIVARFS ⇒ mounted=0" '[ "$(evp mounted)" = 0 ]'
+
+# ── E：找 ESP（EspSlot.cpp）：EFI/gk3boot/gk3boot.efi 是普通文件，或 loader/entries 里有 *-android-*.conf ──
+ED=$T/dev/block
+esp_new() { mkdir -p "$ED/$1/EFI/gk3boot"; printf 'MZstage1' > "$ED/$1/EFI/gk3boot/gk3boot.efi"; }
+esp_old() { mkdir -p "$ED/$1/loader/entries"; printf 'linux /%s/android/slot_a/Image\n' $MID > "$ED/$1/loader/entries/$MID-android-a.conf"; }
+esp_win() { mkdir -p "$ED/$1/EFI/Microsoft/Boot"; printf 'MZwin' > "$ED/$1/EFI/Microsoft/Boot/bootmgfw.efi"; }
+efresh() { rm -rf "$T"; mkdir -p "$ED/by-name" "$T/mnt"; }
+ego() { OUT=$(GK3T_MOUNT_LOG="$T/mlog" "$B/espdrv" 2>>"$T/log"); echo "$OUT" | sed 's/^/    /'; }
+
+echo "═ E1 by-name/esp 是新布局（只有第一级，没有 loader/entries）⇒ 用它"
+efresh; esp_new nvme0n1p5; ln -s ../nvme0n1p5 "$ED/by-name/esp"; ego
+chk "ok=1 dev=by-name/esp、两次都是只读挂（先探测、再正式挂）、内容判据当场认出（不是按名字退回）" '[ "$OUT" = "ok=1 dev=$ED/by-name/esp" ] && [ "$(grep -c "^ro vfat $ED/by-name/esp " "$T/mlog")" = 2 ] && ! grep -q "falling back" "$T/log"'
+
+echo "═ E2 by-name/esp 是 Windows 自己的 ESP，by-name/EFI_system_partition 是旧布局（只有直连条目）⇒ 用后者"
+efresh; esp_win nvme0n1p1; esp_old nvme0n1p6; ln -s ../nvme0n1p1 "$ED/by-name/esp"; ln -s ../nvme0n1p6 "$ED/by-name/EFI_system_partition"; ego
+chk "ok=1 dev=by-name/EFI_system_partition" '[ "$OUT" = "ok=1 dev=$ED/by-name/EFI_system_partition" ]'
+
+echo "═ E3 by-name 只有 Windows 的 ESP，另一个分区是新布局 ⇒ 按内容找到它"
+efresh; esp_win nvme0n1p1; esp_new nvme0n1p5; ln -s ../nvme0n1p1 "$ED/by-name/EFI_system_partition"; ego
+chk "ok=1 dev=nvme0n1p5" '[ "$OUT" = "ok=1 dev=$ED/nvme0n1p5" ]'
+
+echo "═ E4 by-name/esp 上的 EFI/gk3boot/gk3boot.efi 是个目录（不是第一级）⇒ 不算，按内容找到真正的那个"
+efresh; mkdir -p "$ED/nvme0n1p7/EFI/gk3boot/gk3boot.efi"; esp_new nvme0n1p5; ln -s ../nvme0n1p7 "$ED/by-name/esp"; ego
+chk "ok=1 dev=nvme0n1p5" '[ "$OUT" = "ok=1 dev=$ED/nvme0n1p5" ]'
+
+echo "═ E5 by-name/esp 上只有 gk3-android.conf、没有第一级（不匹配 *-android-*.conf）⇒ 内容不符，最后仍退回 by-name/esp"
+efresh; mkdir -p "$ED/nvme0n1p5/loader/entries"; printf 'title Android\n' > "$ED/nvme0n1p5/loader/entries/gk3-android.conf"; ln -s ../nvme0n1p5 "$ED/by-name/esp"; ego
+chk "ok=1 dev=by-name/esp、日志说按名字退回" '[ "$OUT" = "ok=1 dev=$ED/by-name/esp" ] && grep -q "falling back to $ED/by-name/esp" "$T/log"'
+
+echo "═ E6 没有 by-name、也没有哪个分区像 ⇒ 挂不上"
+efresh; esp_win nvme0n1p1; ego
+chk "ok=0" '[ "$OUT" = "ok=0 dev=-" ]'
 
 echo "═ ASan/UBSan 报告"
 chk "日志里没有 sanitizer 报错" '! grep -q "ERROR: AddressSanitizer\|runtime error" "$T/log"'

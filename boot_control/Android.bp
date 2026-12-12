@@ -1,25 +1,14 @@
 //
-// boot_control HAL for the Huawei MateBook E Go (gaokun3).
+// gaokun3的boot_control HAL。
 //
-// Why a custom one instead of android.hardware.boot-service.default:
+// 选槽与AOSP的default服务相同：libboot_control原样使用，bootloader_control留在misc里，bootctl与update_engine
+// 不需改动。本机由gk3boot（外层启动管理器条目所指的第一级，再到版本目录里的第二级）读misc选槽，
+// 所以HAL不再改写ESP上的loader.conf。
 //
-//   The default service is a thin AIDL wrapper over libboot_control, which
-//   keeps the standard `bootloader_control` struct inside the `misc`
-//   partition and then *relies on the bootloader* to read it and boot the
-//   active slot. Every normal Android bootloader (ABL, U-Boot, LK) knows
-//   that struct.
-//
-//   This machine boots UEFI + systemd-boot, which has never heard of it.
-//   systemd-boot picks its entry from `default` in loader.conf on the ESP.
-//
-//   So we keep libboot_control exactly as-is — misc stays the source of
-//   truth, `bootctl` and update_engine keep working unmodified — and simply
-//   mirror the slot change into loader.conf whenever it happens. See
-//   EspSlot.cpp for the mirroring, and BootControl.cpp for where it hooks in.
-//
-// Additional boot-completed and request workers (Gk3Boot.cpp) handle gk3boot
-// entry blessing, GK3 record maintenance in misc, event export, and entry
-// reconciliation (see README.md in the gk3boot repository).
+// 不用android.hardware.boot-service.default，是因为同一进程还承担本机专有的工作（都在后台线程里）：
+//   - EspSlot.cpp：找到并挂载ESP；
+//   - Gk3Boot.cpp：开机完成时维护misc里的GK3记录与ESP上gk3boot的文件；
+//   - EfiVars.cpp：经efivarfs读写外层启动管理器的Boot Loader Interface变量。
 //
 
 cc_binary {
