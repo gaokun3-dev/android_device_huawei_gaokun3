@@ -348,6 +348,15 @@ for v in auto-windows windows-boot-manager gk3-android gk3-android.conf "$MID-an
     else chk "$v ⇒ 删除" '[ "$(efhex LoaderEntryDefault)" = absent ]'; fi
 done
 
+echo "═ M7 用户把直连条目 a 的 linux、devicetree、initrd 改成反斜杠写法（照样能启动）⇒ 条目保留，它用的 /$MID/android/ 也保留"
+mfresh
+printf 'title      crDroid\nsort-key   zandroida\noptions    console=tty0 androidboot.slot_suffix=_a\nlinux      \\%s\\android\\slot_a\\Image\ndevicetree \\%s\\android\\slot_a\\gaokun3.dtb\ninitrd     \\%s\\android\\slot_a\\ramdisk.img\n' $MID $MID $MID > "$TE/$MID-android-a.conf"
+grep -q '^linux      \\' "$TE/$MID-android-a.conf" || bad "M7 的条目没写成反斜杠"
+boot $S1 V1 1 b
+chk "反斜杠写法的直连条目保留、b 的直连条目删除，日志记下保留的原因" '[ -f "$TE/$MID-android-a.conf" ] && [ ! -e "$TE/$MID-android-b.conf" ] && grep -q "keeping $MID-android-a.conf" "$T/log"'
+chk "/$MID/android/ 保留（slot_a 的内核在），没人用的 /$MID/rescue/ 照样删除" '[ -f "$T/esp/$MID/android/slot_a/Image" ] && [ ! -e "$T/esp/$MID/rescue" ] && grep -q "keeping /$MID/android/: an entry still uses it" "$T/log"'
+chk "其余清理照做：0.3.0 回收、error 空" '[ "$(gls)" = "V1 current gk3boot.efi " ] && [ ! -e "$TE/gk3boot-android-a.conf" ] && [ -z "$(p error)" ]'
+
 # ── B：启动管理器变量（规格9.1–9.3、9.7）；P：属性导出与 rc 触发器（规格9.6）──
 EVF=$T/efivars; GUID=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
 ENTRIES=(gk3-android windows-boot-manager debian-12.conf)

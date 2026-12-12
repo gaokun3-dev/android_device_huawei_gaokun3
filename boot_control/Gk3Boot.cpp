@@ -540,15 +540,16 @@ std::set<std::string> OldEntries(bool log) {
     return doomed;
 }
 
-// 删除条目之后仍在的.conf是否引用了ESP上的某个目录（不分大小写）。
+// 删除条目之后仍在的.conf是否引用了ESP上的某个目录（不分大小写；与EfiDirOf相同，反斜杠按斜杠算：条目里的路径写成
+// \<mid>\android\slot_a\Image也能启动，OldEntries把这样的直连条目当作用户改过的保留下来，它用的目录也要留着）。
 bool Referenced(const std::set<std::string>& doomed, const std::string& esp_dir) {
     const std::string needle = Lower(esp_dir);
     for (const auto& n : ListDir(EntriesDir())) {
         if (!EndsWith(n, ".conf") || doomed.count(n)) continue;
         std::string content;
-        if (android::base::ReadFileToString(EntriesDir() + "/" + n, &content) &&
-            Lower(content).find(needle) != std::string::npos)
-            return true;
+        if (!android::base::ReadFileToString(EntriesDir() + "/" + n, &content)) continue;
+        std::replace(content.begin(), content.end(), '\\', '/');
+        if (Lower(content).find(needle) != std::string::npos) return true;
     }
     return false;
 }
