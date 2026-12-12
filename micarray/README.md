@@ -56,16 +56,16 @@ Huawei MateBook E Go（gaokun3）配备四颗数字麦克风（`DMIC0`–`DMIC3`
 - **开启4声道采集前**：本库先核实`DEC0`/`DEC1`路由正常，随后将`DEC2`、`DEC3`路由至`DMIC2`、`DMIC3`（`DMIC3`时钟依赖`DMIC2`同时开启），匹配`DEC1`数字增益，并将`VA_AIF1_CAP Mixer DEC2/DEC3`置为`1`。
 - **关闭最后一条阵列流时**：显式将`VA_AIF1_CAP Mixer DEC2/DEC3`置为`0`（并在普通2声道开流前主动清理可能因前次HAL异常退出而残留的`DEC2`/`DEC3`混音器开关），确保2声道录音行为与未加载本库时完全一致。
 
-## 音频拓扑准备（构建机）
+## 音频拓扑准备
 
-vendor仓库（`vendor/huawei/gaokun3`）中的`audioreach-tplg.bin`已打好4声道上限补丁。从原始驱动包更新拓扑时，需对新文件执行一次：
+vendor仓库（`vendor/huawei/gaokun3`）中的`audioreach-tplg.bin`已打好4声道上限补丁。从`linux-firmware`更新拓扑时，需对新文件执行一次：
 
 ```sh
 python3 device/huawei/gaokun3/micarray/tplg-four-channel-capture.py \
     vendor/huawei/gaokun3/proprietary/vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin
 ```
 
-该脚本校验原始拓扑的SHA-256（`ee911c74...`），将`MultiMedia4 Capture`的声道上限字节由`2`改为`4`并校验输出SHA-256（`8f5f040b...`），支持幂等执行。之后按[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)更新该文件在`proprietary-files.txt`中的校验值。
+该脚本校验原始拓扑的SHA-256，将`MultiMedia4 Capture`的声道上限字节由`2`改为`4`并校验输出SHA-256，支持幂等执行。脚本可识别两份拓扑：`linux-firmware`提交466e500d（首个包含它的发布为20261124）中的X13s拓扑（`373447400a...` → `c92a8162...`），含外接显示器音频所需的DisplayPort图，vendor仓库使用这一份；audioreach-topology fe7d4c4的预编译拓扑（`ee911c74...` → `8f5f040b...`），不含DisplayPort图。之后按[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)更新该文件在`proprietary-files.txt`中的校验值。
 
 ## 通话回声消除（AEC3）与NPU降噪串联
 

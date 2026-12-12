@@ -160,6 +160,13 @@ PRODUCT_COPY_FILES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.alsa.in_headset=CARD_0_DEV_2
 
+# DisplayPort音频：框架以空地址连接DEVICE_OUT_HDMI，两个USB-C口各对应一个PCM（DP0 = hw:0,4 / MultiMedia5，
+# DP1 = hw:0,5 / MultiMedia6）。crdroid-patches:patches/hardware-interfaces/0016按顺序读取各候选的ALSA jack控件
+# （@DP0即“DP0 Jack”），选用已接音频显示器的一路，均未接入时取第一项。
+# 需要内核的DisplayPort音频链路（linux-patches:patches/dts/0039）与含DisplayPort图的拓扑。
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.vendor.audio.primary.alsa.out_device.hdmi=CARD_0_DEV_4@DP0,CARD_0_DEV_5@DP1
+
 # 低延迟播放：播放块5ms（240帧）使AudioFlinger启用FastMixer，由crdroid-patches:patches/hardware-interfaces/0008读取。
 # 须与linux-patches:patches/audio/0008（q6apm-dai 240帧period步长）配套修改：内核为480帧步长时period仍会向上取整；
 # 若内核为240帧而此处为10ms（HAL单次写2个period、ALSA为3个period），存在断音风险。

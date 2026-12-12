@@ -5,6 +5,7 @@
 # Qualcomm/sc8280xp/HiFi.conf及audioreach拓扑固件）：
 #   扬声器 = PCM 1（WSA_CODEC_DMA_RX_0 <- MultiMedia2）
 #   耳机   = PCM 0（RX_CODEC_DMA_RX_0  <- MultiMedia1）
+#   DisplayPort = PCM 4、5（DISPLAY_PORT_RX_0/1 <- MultiMedia5/6）
 # 注：两颗WSA883x功放（sdw:1:...:1与:2）均可能触发SoundWire Alert（"Bus clash detected"）
 # 并伴随保护中断或电平漂移，继续提高PA增益前需先确认功放状态。
 
@@ -131,6 +132,16 @@ set -- \
 apply "$@"
 
 log -t audioroute "内置麦路由已应用（PCM3 / VA / DMIC0+1）"
+
+# DisplayPort音频路由（PCM 4 / DISPLAY_PORT_RX_0 <- MultiMedia5，PCM 5 / DISPLAY_PORT_RX_1 <- MultiMedia6）。
+# 两路各对应一个USB-C口，开机时均接通；未接音频显示器的一路无法开始播放（DSP拒绝启动该路DP端口），
+# HAL按jack状态只打开已接显示器的一路。拓扑不含DisplayPort图时控件不存在，以下两项设置失败，不影响其余路由。
+set -- \
+    "DISPLAY_PORT_RX_0 Audio Mixer MultiMedia5" 1 \
+    "DISPLAY_PORT_RX_1 Audio Mixer MultiMedia6" 1
+apply "$@"
+
+log -t audioroute "DisplayPort routes applied (PCM4 / DP0, PCM5 / DP1)"
 
 # 与上游UCM的主要差异备忘：
 # - HPHL/R Volume固定为8（上游开机为2），用户音量由Android框架管理。
