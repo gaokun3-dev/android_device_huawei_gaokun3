@@ -61,7 +61,7 @@
 
 #include <gk3core.h>
 
-#include "EfiVars.h"
+#include "Bli.h"
 #include "EspSlot.h"
 
 namespace gaokun3 {
@@ -131,30 +131,45 @@ std::mutex& MiscMu() {
     return m;
 }
 
+// 打开misc（O_DIRECT），备好块设备回调与对齐的暂存区。
+struct Misc {
+    android::base::unique_fd fd;
+    int raw = -1;
+    gk3_blk dev{};
+    std::unique_ptr<void, decltype(&free)> scratch{nullptr, &free};
+
+    bool Open(int flags, std::string* err) {
+        fd.reset(TEMP_FAILURE_RETRY(open(kMiscDev, flags | O_DIRECT | O_CLOEXEC)));
+        if (fd < 0) {
+            *err = std::string("open misc: ") + strerror(errno);
+            return false;
+        }
+        off_t size = lseek(fd.get(), 0, SEEK_END);
+        if (size < static_cast<off_t>(GK3_MISC_GK3_OFF + GK3_REC_SIZE)) {
+            *err = "misc too small";
+            return false;
+        }
+        raw = fd.get();
+        dev = {&raw, kBlk, static_cast<uint64_t>(size) / kBlk, BlkRead, BlkWrite, BlkFlush};
+        void* p = nullptr;
+        if (posix_memalign(&p, kBlk, 2 * kBlk) != 0) {
+            *err = "posix_memalign failed";
+            return false;
+        }
+        scratch.reset(p);
+        return true;
+    }
+};
+
 // 读改写misc+8KiB的GK3记录：仅当edit返回true时封签写入并读回校验CRC；
 // 若记录无效则置*valid=false且不写入（不代第二级创建记录）。返回false表示I/O错误。
 bool RecRmw(const std::function<bool(uint8_t*)>& edit, bool* valid, std::string* err) {
     std::lock_guard<std::mutex> g(MiscMu());
     *valid = false;
-    android::base::unique_fd fd(TEMP_FAILURE_RETRY(open(kMiscDev, O_RDWR | O_DIRECT | O_CLOEXEC)));
-    if (fd < 0) {
-        *err = std::string("open misc: ") + strerror(errno);
-        return false;
-    }
-    off_t size = lseek(fd.get(), 0, SEEK_END);
-    if (size < static_cast<off_t>(GK3_MISC_GK3_OFF + GK3_REC_SIZE)) {
-        *err = "misc too small";
-        return false;
-    }
-    int raw = fd.get();
-    gk3_blk dev = {&raw, kBlk, static_cast<uint64_t>(size) / kBlk, BlkRead, BlkWrite, BlkFlush};
-
-    void* scratch = nullptr;
-    if (posix_memalign(&scratch, kBlk, 2 * kBlk) != 0) {
-        *err = "posix_memalign failed";
-        return false;
-    }
-    std::unique_ptr<void, decltype(&free)> scratch_guard(scratch, &free);
+    Misc m;
+    if (!m.Open(O_RDWR, err)) return false;
+    gk3_blk& dev = m.dev;
+    void* scratch = m.scratch.get();
 
     uint8_t rec[GK3_REC_SIZE];
     gk3_err e = gk3_blk_read_bytes(&dev, 0, dev.num_blocks, GK3_MISC_GK3_OFF, rec, sizeof(rec), scratch, 2 * kBlk);
@@ -692,20 +707,13 @@ EspResult EspWork(const BootInfo& bi, const gk3_s2rec& b) {
     return OnePass(&real, bi, b);
 }
 
-// 迁移清理第6步：旧布局特有的LoaderEntryDefault值（指向旧的入口、上一版或直连条目）删除；LoaderEntryOneShot不动
-// （它是这次开机预置的值，下次开机即被外层消费）。
-std::string DropOldDefault() {
-    std::u16string v;
-    if (!efivars::Mounted() || !efivars::ReadString("LoaderEntryDefault", &v)) return "";
-    const std::string id = Lower(efivars::ToUtf8(v));
+// 迁移清理第6步：旧布局特有的LoaderEntryDefault值（指向旧的入口、上一版或直连条目，id已转小写）删除；
+// LoaderEntryOneShot不动（它是这次开机预置的值，下次开机即被外层消费）。
+bool OldDefault(const std::string& id) {
     std::string mid;
     char slot;
-    const bool old = fnmatch("*-android-[ab].conf", id.c_str(), 0) == 0 ||
-                     fnmatch("gk3boot-android-*", id.c_str(), 0) == 0 ||
-                     fnmatch("gk3prev-android-*", id.c_str(), 0) == 0 || DirectName(id, ".conf", &mid, &slot);
-    if (!old) return "";
-    LOG(INFO) << "gk3boot: LoaderEntryDefault=" << id << " names an old-layout entry; deleting it";
-    return efivars::Delete("LoaderEntryDefault") ? "" : "efivars";
+    return fnmatch("*-android-[ab].conf", id.c_str(), 0) == 0 || fnmatch("gk3boot-android-*", id.c_str(), 0) == 0 ||
+           fnmatch("gk3prev-android-*", id.c_str(), 0) == 0 || DirectName(id, ".conf", &mid, &slot);
 }
 
 void Worker() {
@@ -733,8 +741,9 @@ void Worker() {
     if (rec.ok && rec.valid) {
         esp = EspWork(bi, rec.s2);
         AddError(&err, esp.error);
-        if (esp.cleaned) AddError(&err, DropOldDefault());
+        if (esp.cleaned) AddError(&err, BliDropDefaultIf(OldDefault));
     }
+    AddError(&err, BliError());
     if (!err.empty()) LOG(ERROR) << "gk3boot: " << err;
 
     const bool dispatch = GetProperty("ro.boot.gk3boot.dispatch", "") == "1";
@@ -747,6 +756,18 @@ void Worker() {
 }
 
 }  // namespace
+
+bool ReadMiscHead(uint8_t* out, size_t len, std::string* err) {
+    std::lock_guard<std::mutex> g(MiscMu());
+    Misc m;
+    if (!m.Open(O_RDONLY, err)) return false;
+    gk3_err e = gk3_blk_read_bytes(&m.dev, 0, m.dev.num_blocks, 0, out, len, m.scratch.get(), 2 * kBlk);
+    if (e != GK3_OK) {
+        *err = std::string("read misc: ") + gk3_strerror(e);
+        return false;
+    }
+    return true;
+}
 
 void StartBootCompletedWorker() {
     // 本次开机的固定信息，HAL启动后即导出。

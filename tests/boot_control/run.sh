@@ -20,6 +20,9 @@
 # M：从旧布局迁移之后的清理（loader.conf 只删我们的 default 行且其余字节不变、先于删条目；旧条目、直连条目（linux 行
 #    改过的保留）、救援与 recovery 条目、ESP 副本、空的 <mid>/、旧布局的 LoaderEntryDefault），gk3-android.conf 缺失时
 #    不清理，清理之后同一次开机回收旧版本目录。
+# B：启动管理器变量：开机预置 OneShot、关机时只在值等于 self 时删除、五类请求、android-pending（BCB 非空、当前槽未标成功）、
+#    no-bli、缺功能位、序号越界、immutable 桩被调用、超过 91 字节的 ID 跳过、不认识的请求、写失败与 efivarfs 没挂上。
+# P：属性导出（HAL 启动后与开机完成后），rc 的 35 个触发器与 on shutdown。
 # V：EfiVars（efivarfs 上的变量读写）。E：另编一个小程序测找 ESP 的规则（真的 EspSlot.cpp，块设备换成目录、
 #    mount 换成 espshim.h 的桩）。
 # ⚠️ 测的是逻辑，不是 Android：SELinux、真 vfat（大小写、rename 覆盖）、真 efivarfs、O_DIRECT 对齐、属性服务都要上机看。
@@ -45,7 +48,7 @@ grep -q "$T/esp" "$B/src/EspSlot.h" || { echo "EspSlot.h 的 kEspRoot 替换没�
 cp "$BC/Gk3Boot.h" "$B/src/"
 sed -e "s#\"/sys/firmware/efi/efivars\"#\"$T/efivars\"#" "$BC/EfiVars.h" > "$B/src/EfiVars.h"
 grep -q "$T/efivars" "$B/src/EfiVars.h" || { echo "EfiVars.h 的 kEfiVarsDir 替换没生效"; exit 1; }
-cp "$BC/EfiVars.cpp" "$B/src/"
+cp "$BC/EfiVars.cpp" "$BC/Bli.cpp" "$BC/Bli.h" "$B/src/"
 CF=(-std=gnu17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -I"$G/core/include")
 for f in "$G"/core/src/*.c; do
     clang "${CF[@]}" -c "$f" -o "$B/core/$(basename "$f" .c).o"
@@ -56,7 +59,7 @@ clang "$B/misc/gk3-misc.o" "$B"/core/*.o -o "$B/gk3-misc"
 # 与 Soong 一样用 gnu++20（GNU 模式下 linux 等是预定义宏）
 CXXF=(-std=gnu++20 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined
       -include "$H/shim.h" -I"$H/stub" -I"$B/src" -I"$G/core/include")
-for f in "$B/src/Gk3Boot.cpp" "$B/src/EfiVars.cpp" "$H/espstub.cpp" "$H/driver.cpp"; do
+for f in "$B/src/Gk3Boot.cpp" "$B/src/EfiVars.cpp" "$B/src/Bli.cpp" "$H/espstub.cpp" "$H/driver.cpp"; do
     clang++ "${CXXF[@]}" -c "$f" -o "$B/$(basename "$f" .cpp).o"
 done
 clang++ -fsanitize=address,undefined "$B"/*.o "$B"/core/*.o -o "$D"
@@ -344,6 +347,141 @@ for v in auto-windows windows-boot-manager gk3-android gk3-android.conf "$MID-an
     if [ $want = keep ]; then chk "$v ⇒ 保留" '[ "$(efhex LoaderEntryDefault)" != absent ]'
     else chk "$v ⇒ 删除" '[ "$(efhex LoaderEntryDefault)" = absent ]'; fi
 done
+
+# ── B：启动管理器变量（规格9.1–9.3、9.7）；P：属性导出与 rc 触发器（规格9.6）──
+EVF=$T/efivars; GUID=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+ENTRIES=(gk3-android windows-boot-manager debian-12.conf)
+bfresh() {   # bfresh <LoaderFeatures 十六进制>：外层写的三个变量；misc 有记录、当前槽 _b 已标成功、BCB 空
+    fresh V0; cur V0; rec cur=V0; "$D" bcab "$T/misc.img" b 1
+    "$D" efv-set LoaderEntrySelected 6 gk3-android
+    "$D" efv-set LoaderEntries 6 "${ENTRIES[@]}"
+    "$D" efv-set-u64 LoaderFeatures "$1"
+    printf 'ro.boot.slot_suffix=_b\n' > "$T/props"
+}
+blis() { OUT=$(GK3T_PROPS="$T/props" "$D" bli 2>>"$T/log"); echo "$OUT" | sed 's/^/    /'; }
+req() { OUT=$(GK3T_PROPS="$T/props" "$D" request "$1" 2>>"$T/log"); echo "$OUT" | sed 's/^/    /'; }
+ack() { echo "$OUT" | sed -n 's/^ack=//p'; }
+u16() { printf '%s' "$1" | iconv -f ascii -t utf-16le | od -An -tx1 | tr -d ' \n'; }
+var() { echo "07000000$(u16 "$1")0000"; }       # 我们写的变量：属性 NV|BS|RT + UTF-16LE + 结尾 NUL
+vmode() { stat -c %a "$EVF/$1-$GUID"; }
+efsnap() { (cd "$EVF" && for f in $(LC_ALL=C ls); do echo "$f $(md5q "$f")"; done); }
+sets() { echo "$OUT" | sed -n 's/^ioctl get=[0-9]* set=//p'; }
+
+echo "═ B1 开机预置：读到 LoaderEntrySelected、LoaderFeatures 有 bit3 ⇒ LoaderEntryOneShot = 它（NV|BS|RT），之后置回 immutable"
+bfresh 7f; blis
+chk "LoaderEntryOneShot = gk3-android 的 07000000 + UTF-16LE + 0000、0444" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ "$(vmode LoaderEntryOneShot)" = 444 ] && [ "$(sets)" -ge 1 ]'
+bfresh 07; blis
+chk "没有 bit3 ⇒ 不写、oneshot_ok=0" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$(p oneshot_ok)" = 0 ]'
+bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; blis
+chk "没有 LoaderEntrySelected ⇒ bli=0、不写、error 空" '[ "$(p bli)" = 0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$(efsnap | grep -c .)" = 2 ]'
+
+echo "═ B2 关机（--gk3-shutdown）：sys.powerctl 以 shutdown 开头且 LoaderEntryOneShot 等于 LoaderEntrySelected 时删除"
+sd() { printf 'sys.powerctl=%s\n' "$1" > "$T/props"; OUT=$(GK3T_PROPS="$T/props" "$D" shutdown 2>>"$T/log"); }
+bfresh 7f; blis >/dev/null
+sd reboot,userrequested
+chk "重启 ⇒ 保留、rc=0" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+sd shutdown,userrequested
+chk "关机、值等于 self ⇒ 删除" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+"$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; sd shutdown,userrequested
+chk "值是别的条目（重启到指定的系统之后关机）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+export GK3T_NO_EFIVARFS=1; sd shutdown; unset GK3T_NO_EFIVARFS
+chk "efivarfs 没挂上 ⇒ 什么都不做、rc=0" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+
+echo "═ B3 五类请求：ack = <请求>:ok:<pid>-<序号>；写的变量一律 NV|BS|RT，写完置回 immutable"
+bfresh 7f
+req menu
+chk "menu ⇒ LoaderConfigTimeoutOneShot = menu-force（数据 22 字节）" '[[ "$(ack)" =~ ^menu:ok:[0-9]+-1$ ]] && [ "$(efhex LoaderConfigTimeoutOneShot)" = "$(var menu-force)" ] && h=$(efhex LoaderConfigTimeoutOneShot) && [ $(( ${#h} / 2 - 4 )) = 22 ]'
+chk "ring 清回 0" '[ "$(echo "$OUT" | sed -n "s/^ring=//p")" = 0 ]'
+req oneshot_1
+chk "oneshot_1 ⇒ LoaderEntryOneShot = windows-boot-manager" '[[ "$(ack)" =~ ^oneshot_1:ok: ]] && [ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+req default_2
+chk "default_2 ⇒ LoaderEntryDefault = debian-12.conf、0444；default 与 default_index 跟着更新" '[[ "$(ack)" =~ ^default_2:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var debian-12.conf)" ] && [ "$(vmode LoaderEntryDefault)" = 444 ] && [ "$(p default)" = debian-12.conf ] && [ "$(p default_index)" = 2 ]'
+req default_android
+chk "default_android ⇒ LoaderEntryDefault = LoaderEntrySelected 的值（改写已有的 immutable 变量）" '[[ "$(ack)" =~ ^default_android:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var gk3-android)" ] && [ "$(p default_index)" = 0 ] && [ "$(sets)" -ge 3 ]'
+req default_clear
+chk "default_clear ⇒ 删除；default 空、default_index=-1" '[[ "$(ack)" =~ ^default_clear:ok: ]] && [ "$(efhex LoaderEntryDefault)" = absent ] && [ -z "$(p default)" ] && [ "$(p default_index)" = -1 ]'
+
+echo "═ B4 Android 待办（BCB 非空、当前槽未标成功）时拒绝 oneshot，其余请求照常"
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; blis >/dev/null; OS0=$(efhex LoaderEntryOneShot)
+req oneshot_1
+chk "BCB 的 command 非空 ⇒ error:android-pending、OneShot 不变" '[[ "$(ack)" =~ ^oneshot_1:error:android-pending: ]] && [ "$(efhex LoaderEntryOneShot)" = "$OS0" ]'
+bfresh 7f; "$D" bcab "$T/misc.img" b 0
+req oneshot_1
+chk "当前槽 _b 未标成功（OTA 新槽验证中）⇒ error:android-pending" '[[ "$(ack)" =~ ^oneshot_1:error:android-pending: ]] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+req default_1
+chk "default_1 不受限 ⇒ ok" '[[ "$(ack)" =~ ^default_1:ok: ]]'
+req menu
+chk "menu 不受限 ⇒ ok" '[[ "$(ack)" =~ ^menu:ok: ]]'
+
+echo "═ B5 外层没有导出 LoaderEntrySelected ⇒ 一律 error:no-bli，不写任何变量"
+bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; E0=$(efsnap)
+for r in menu oneshot_0 default_0 default_android default_clear; do
+    req $r >/dev/null; chk "$r ⇒ error:no-bli" '[[ "$(ack)" =~ ^$r:error:no-bli: ]]'
+done
+chk "变量一个没动" '[ "$(efsnap)" = "$E0" ]'
+
+echo "═ B6 LoaderFeatures 缺对应的位 ⇒ error:feature"
+bfresh 1; E0=$(efsnap)
+for r in menu oneshot_0 default_0 default_android default_clear; do
+    req $r >/dev/null; chk "只有 bit0：$r ⇒ error:feature" '[[ "$(ack)" =~ ^$r:error:feature: ]]'
+done
+chk "变量一个没动" '[ "$(efsnap)" = "$E0" ]'
+bfresh 2
+req menu >/dev/null; chk "只有 bit1：menu ⇒ ok" '[[ "$(ack)" =~ ^menu:ok: ]]'
+req oneshot_0 >/dev/null; chk "只有 bit1：oneshot_0 ⇒ error:feature" '[[ "$(ack)" =~ ^oneshot_0:error:feature: ]]'
+req default_0 >/dev/null; chk "只有 bit1：default_0 ⇒ error:feature" '[[ "$(ack)" =~ ^default_0:error:feature: ]]'
+
+echo "═ B7 序号越界 ⇒ error:index"
+bfresh 7f
+req oneshot_3 >/dev/null; chk "3 个条目、oneshot_3 ⇒ error:index" '[[ "$(ack)" =~ ^oneshot_3:error:index: ]]'
+req default_15 >/dev/null; chk "default_15 ⇒ error:index" '[[ "$(ack)" =~ ^default_15:error:index: ]]'
+
+echo "═ B8 超过 91 字节的 ID 跳过、不占序号；最多导出 16 个"
+LONG=$(printf 'x%.0s' $(seq 1 92))
+bfresh 7f; "$D" efv-set LoaderEntries 6 gk3-android "$LONG" windows-boot-manager; blis
+chk "entries=2、entry.0=gk3-android、entry.1=windows-boot-manager、没有 entry.2" '[ "$(p entries)" = 2 ] && [ "$(p entry.0)" = gk3-android ] && [ "$(p entry.1)" = windows-boot-manager ] && [ -z "$(p entry.2)" ]'
+req default_1 >/dev/null
+chk "default_1 ⇒ windows-boot-manager" '[ "$(efhex LoaderEntryDefault)" = "$(var windows-boot-manager)" ]'
+bfresh 7f; "$D" efv-set LoaderEntries 6 $(seq -f 'e%g' 0 17); blis
+chk "18 个条目 ⇒ entries=16、entry.15=e15、没有 entry.16" '[ "$(p entries)" = 16 ] && [ "$(p entry.15)" = e15 ] && [ -z "$(p entry.16)" ]'
+
+echo "═ B9 不认识的请求 ⇒ error:unknown-request"
+bfresh 7f
+for r in bogus oneshot_16 oneshot_01 default_x next_windows default_windows; do
+    req $r >/dev/null; chk "$r ⇒ error:unknown-request" '[[ "$(ack)" =~ ^$r:error:unknown-request: ]]'
+done
+
+echo "═ B10 写变量失败 ⇒ error:efivars；efivarfs 没挂上 ⇒ bli=0、error 记 efivars"
+bfresh 7f; chmod 0555 "$EVF"
+req menu >/dev/null; chk "新建变量失败 ⇒ menu:error:efivars" '[[ "$(ack)" =~ ^menu:error:efivars: ]]'
+chmod 0755 "$EVF"
+export GK3T_NO_EFIVARFS=1; blis; req menu >/dev/null; R0=$(ack); boot $S1 V0 0 b >/dev/null; unset GK3T_NO_EFIVARFS
+chk "bli=0、请求 error:no-bli、开机完成时 error 含 efivars" '[ "$(p bli)" = 0 ] && [[ "$R0" =~ ^menu:error:no-bli: ]] && echo "$(p error)" | grep -q efivars'
+
+echo "═ P1 HAL 启动后导出：bli、self、entries、entry.<i>、menu_ok/oneshot_ok/default_ok、default、default_index"
+bfresh 7fff; "$D" efv-set LoaderEntryDefault 7 auto-windows; blis
+chk "bli=1 self=gk3-android entries=3、entry.0–2 按原顺序" '[ "$(p bli)" = 1 ] && [ "$(p self)" = gk3-android ] && [ "$(p entries)" = 3 ] && [ "$(p entry.0) $(p entry.1) $(p entry.2)" = "gk3-android windows-boot-manager debian-12.conf" ]'
+chk "三个 _ok 都是 1；default=auto-windows 不在条目里 ⇒ default_index=-1" '[ "$(p menu_ok)$(p oneshot_ok)$(p default_ok)" = 111 ] && [ "$(p default)" = auto-windows ] && [ "$(p default_index)" = -1 ]'
+bfresh 2; "$D" efv-set LoaderEntryDefault 7 WINDOWS-BOOT-MANAGER; blis
+chk "LoaderFeatures=0x2 ⇒ menu_ok=1 oneshot_ok=0 default_ok=0；ID 不分大小写 ⇒ default_index=1" '[ "$(p menu_ok)$(p oneshot_ok)$(p default_ok)" = 100 ] && [ "$(p default)" = WINDOWS-BOOT-MANAGER ] && [ "$(p default_index)" = 1 ]'
+
+echo "═ P2 开机完成后 HAL 的属性齐全（done 最后写）"
+bfresh 7fff; printf 'ro.boot.gk3boot.s1=%s\nro.boot.gk3boot.dir=V0\nro.boot.slot_suffix=_b\nro.boot.bootloader=gk3boot-0.4.0\nro.boot.gk3boot.dispatch=1\n' "$S1" > "$T/props"
+OUT=$(GK3T_PROPS="$T/props" "$D" run 2>"$T/log")
+chk "bli、self、entries、version、stage1、executor、streak、error、done 都有值" '[ "$(p bli)" = 1 ] && [ "$(p self)" = gk3-android ] && [ "$(p entries)" = 3 ] && [ "$(p version)" = 0.4.0 ] && [ "$(p stage1)" = "$S1" ] && [ "$(p executor)" = 1 ] && [ "$(p streak)" = 0 ] && [ -z "$(p error)" ] && [ -n "$(p done)" ]'
+
+echo "═ P3 rc：35 个请求值逐一按字面值转写并置 ring；on shutdown 调 --gk3-shutdown"
+RCF=$BC/android.hardware.boot-service.gaokun3.rc
+want=$(printf '%s\n' menu oneshot_{0..15} default_{0..15} default_android default_clear | LC_ALL=C sort)
+got=$(sed -n 's/^on property:sys.gaokun3.bootreq=//p' "$RCF" | LC_ALL=C sort)
+chk "触发器正好是这 35 个值" '[ "$got" = "$want" ] && [ "$(echo "$got" | grep -c .)" = 35 ]'
+chk "每个触发器下面两行：request <同一个值>、ring 1" 'awk '"'"'/^on property:sys.gaokun3.bootreq=/ { v = substr($0, index($0, "=") + 1); getline a; getline b; if (a != "    setprop vendor.gaokun3.bootentry.request " v || b != "    setprop vendor.gaokun3.bootentry.ring 1") bad = 1; n++ } END { exit !(n == 35 && !bad) }'"'"' "$RCF"'
+chk "on shutdown 调 --gk3-shutdown，不再有 --gk3-mark-poweroff" 'grep -qx "    exec - root root -- /vendor/bin/hw/android.hardware.boot-service.gaokun3 --gk3-shutdown" "$RCF" && ! grep -q mark-poweroff "$RCF"'
+
+echo "═ P4 rc 里的每个值 HAL 都认得（16 个条目、全部功能位、没有待办 ⇒ 全部 ok）"
+bfresh 7fff; "$D" efv-set LoaderEntries 6 $(seq -f 'e%g' 0 15); NOK=0
+for r in $got; do req $r >/dev/null; [[ "$(ack)" =~ ^$r:ok: ]] || { NOK=$((NOK + 1)); echo "    $r ⇒ $(ack)"; }; done
+chk "35 个请求都回 ok" '[ "$NOK" = 0 ]'
 
 # ── V：EfiVars（efivarfs 上的变量读写）：假 efivarfs 是 $T/efivars 目录，immutable 用文件的写权限位表示（shim.h）──
 EV=$T/efivars

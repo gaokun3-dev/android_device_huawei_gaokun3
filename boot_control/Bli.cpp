@@ -1,0 +1,336 @@
+/*
+ * 经Boot Loader Interface变量与外层启动管理器交互（说明见Bli.h）。
+ *
+ * 外层在每次开机时写入易失变量LoaderEntrySelected（这次启动的条目ID）、LoaderEntries（全部条目ID）与LoaderFeatures
+ * （支持的功能位）。外层没有导出LoaderEntrySelected时（不支持BLI，或efivarfs不可用），这里的功能全部隐藏，
+ * 只导出当前的LoaderEntryDefault，启动Android不受影响。
+ *
+ * 开机预置：systemd-boot与Visor读到LoaderEntryOneShot都会立即删除它，所以每次开机都要写一次；在Android里重启时
+ * 外层据此直接回到Android，正常关机时由--gk3-shutdown删除，下次开机进入外层的默认项。
+ *
+ * Parts的请求：Parts写sys.gaokun3.bootreq，rc按字面值转写到vendor.gaokun3.bootentry.request并置ring=1，
+ * 请求线程处理后写ack=<请求>:<ok|error:原因>:<pid>-<序号>。重启由Parts执行，这里只写变量。
+ *   menu             LoaderConfigTimeoutOneShot=menu-force（下次开机显示外层的菜单、不倒计时）；需要功能位1
+ *   oneshot_<i>      LoaderEntryOneShot=entry.<i>（只启动一次）；需要功能位3；Android有待办时拒绝
+ *   default_<i>      LoaderEntryDefault=entry.<i>；需要功能位2
+ *   default_android  LoaderEntryDefault=LoaderEntrySelected的值；需要功能位2
+ *   default_clear    删除LoaderEntryDefault，默认项由外层自己的配置决定；需要功能位2
+ * 错误原因：no-bli、feature、index、android-pending、efivars、unknown-request。
+ * Android有待办：BCB的command非空（恢复出厂、进recovery等），或当前槽还没有标记为启动成功（OTA的新槽正在验证），
+ * 这时去别的系统会打断它。
+ *
+ * Copyright 2026 The gaokun-android contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "Bli.h"
+
+#include <ctype.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <condition_variable>
+#include <ios>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <android-base/logging.h>
+#include <android-base/properties.h>
+#include <android-base/strings.h>
+
+#include <gk3core.h>
+
+#include "EfiVars.h"
+#include "Gk3Boot.h"
+
+namespace gaokun3 {
+namespace {
+
+using android::base::GetProperty;
+using android::base::SetProperty;
+using android::base::StartsWith;
+
+constexpr char kOutPrefix[] = "vendor.gaokun3.bootentry.";
+constexpr char kReqProp[] = "vendor.gaokun3.bootentry.request";
+constexpr char kRingProp[] = "vendor.gaokun3.bootentry.ring";
+constexpr size_t kPropMax = 91;     // PROP_VALUE_MAX - 1
+constexpr size_t kMaxEntries = 16;  // 与rc里oneshot_<i>、default_<i>的触发器数目相同
+// LoaderFeatures的功能位（systemd的EFI_LOADER_FEATURE_*，Visor相同）
+constexpr uint64_t kFeatMenu = 1u << 1;     // CONFIG_TIMEOUT_ONE_SHOT
+constexpr uint64_t kFeatDefault = 1u << 2;  // ENTRY_DEFAULT
+constexpr uint64_t kFeatOneShot = 1u << 3;  // ENTRY_ONESHOT
+
+void Out(const std::string& key, const std::string& value) {
+    std::string v = value.substr(0, kPropMax);
+    if (!SetProperty(kOutPrefix + key, v)) LOG(WARNING) << "bli: setprop " << kOutPrefix << key << "=" << v << " failed";
+}
+
+struct State {
+    bool started = false;
+    bool ready = false;    // 启动时的读取与导出已完成
+    bool efivars = false;  // efivarfs已挂载
+    bool bli = false;      // 读到了LoaderEntrySelected
+    std::u16string self;
+    uint64_t features = 0;
+    std::vector<std::u16string> entries;  // 导出的条目（按原顺序，最多16个，跳过超过91字节的ID）
+    std::string error;
+};
+
+// 变量的读写与default属性都在这把锁下进行（请求线程与开机完成线程）。
+std::mutex& Mu() {
+    static std::mutex m;
+    return m;
+}
+std::condition_variable& Ready() {
+    static std::condition_variable cv;
+    return cv;
+}
+State& St() {
+    static State s;
+    return s;
+}
+
+std::string Utf8(const std::u16string& s) {
+    return efivars::ToUtf8(s);
+}
+
+std::string Lower(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
+    return s;
+}
+
+// 外层的条目ID不分大小写（systemd-boot读入时转小写）。
+bool SameId(const std::u16string& a, const std::u16string& b) {
+    return Lower(Utf8(a)) == Lower(Utf8(b));
+}
+
+// 导出default与default_index：LoaderEntryDefault的值，不存在为空；它在entry.*里的序号，不在为-1。
+void ExportDefault(const State& s) {
+    std::u16string d;
+    const bool have = s.efivars && efivars::ReadString("LoaderEntryDefault", &d);
+    int index = -1;
+    for (size_t i = 0; have && s.bli && i < s.entries.size(); i++) {
+        if (SameId(s.entries[i], d)) {
+            index = static_cast<int>(i);
+            break;
+        }
+    }
+    Out("default", have ? Utf8(d) : "");
+    Out("default_index", std::to_string(index));
+}
+
+void Init() {
+    std::lock_guard<std::mutex> g(Mu());
+    State& s = St();
+    s.efivars = efivars::Mounted();
+    if (!s.efivars) {
+        LOG(ERROR) << "bli: efivarfs is not mounted at " << kEfiVarsDir
+                   << "; the boot manager options are unavailable (Android itself boots normally)";
+        s.error = "efivars";
+    } else {
+        s.bli = efivars::ReadString("LoaderEntrySelected", &s.self);
+        if (!efivars::ReadU64("LoaderFeatures", &s.features)) s.features = 0;
+        std::vector<std::u16string> all;
+        if (s.bli && efivars::ReadStringList("LoaderEntries", &all)) {
+            for (const auto& id : all) {
+                if (s.entries.size() >= kMaxEntries) break;
+                if (Utf8(id).size() > kPropMax) {
+                    LOG(WARNING) << "bli: skipping a boot entry whose id is longer than " << kPropMax
+                                 << " bytes: " << Utf8(id);
+                    continue;
+                }
+                s.entries.push_back(id);
+            }
+        }
+        if (s.bli)
+            LOG(INFO) << "bli: LoaderEntrySelected=" << Utf8(s.self) << " LoaderFeatures=0x" << std::hex << s.features
+                      << std::dec << " entries=" << all.size() << " (exported " << s.entries.size() << ")";
+        else
+            LOG(WARNING) << "bli: the boot manager did not set LoaderEntrySelected (no Boot Loader Interface); "
+                         << "the boot manager options are unavailable";
+    }
+    Out("self", s.bli ? Utf8(s.self) : "");
+    Out("entries", std::to_string(s.entries.size()));
+    for (size_t i = 0; i < s.entries.size(); i++) Out("entry." + std::to_string(i), Utf8(s.entries[i]));
+    Out("menu_ok", s.bli && (s.features & kFeatMenu) ? "1" : "0");
+    Out("oneshot_ok", s.bli && (s.features & kFeatOneShot) ? "1" : "0");
+    Out("default_ok", s.bli && (s.features & kFeatDefault) ? "1" : "0");
+    ExportDefault(s);
+    // 开机预置：在Android里重启时，外层按LoaderEntryOneShot直接回到这次启动的条目。
+    if (s.bli && (s.features & kFeatOneShot)) {
+        if (efivars::WriteString("LoaderEntryOneShot", s.self)) {
+            LOG(INFO) << "bli: LoaderEntryOneShot=" << Utf8(s.self) << " (a reboot from Android returns to Android)";
+        } else {
+            LOG(ERROR) << "bli: could not preset LoaderEntryOneShot; a reboot goes to the boot manager's default entry";
+            s.error = "efivars";
+        }
+    }
+    if (!s.error.empty()) Out("error", s.error);
+    Out("bli", s.bli ? "1" : "0");  // 最后写：读到它就说明上面的属性都已导出
+    s.ready = true;
+    Ready().notify_all();
+}
+
+// 等启动时的读取完成，返回持有Mu()的锁。
+std::unique_lock<std::mutex> LockReady() {
+    std::unique_lock<std::mutex> lk(Mu());
+    Ready().wait(lk, [] { return St().ready || !St().started; });
+    return lk;
+}
+
+// "0"–"15"，不带前导零。
+bool ParseIndex(const std::string& s, size_t* i) {
+    if (s.empty() || s.size() > 2 || (s.size() == 2 && s[0] == '0')) return false;
+    if (!std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
+    *i = static_cast<size_t>(std::stoul(s));
+    return *i < kMaxEntries;
+}
+
+// Android有待办时返回true并给出原因（BCB的command非空，或当前槽未标记启动成功）。读不了misc时同样按有待办处理。
+bool AndroidPending(std::string* why) {
+    uint8_t head[GK3_MISC_INIT_HEAD_SIZE];
+    std::string err;
+    if (!ReadMiscHead(head, sizeof(head), &err)) {
+        *why = "cannot read misc (" + err + ")";
+        return true;
+    }
+    if (head[GK3_MISC_BCB_OFF + GK3_BCB_COMMAND_OFF] != 0) {
+        *why = "a bootloader message is waiting in misc";
+        return true;
+    }
+    const uint8_t* bc = head + GK3_MISC_BCAB_OFF;
+    if (gk3_bcab_validate(bc) != GK3_OK) {
+        *why = "the bootloader_control block in misc is invalid";
+        return true;
+    }
+    const std::string suffix = GetProperty("ro.boot.slot_suffix", "");
+    if (suffix != "_a" && suffix != "_b") {
+        *why = "the current slot is unknown";
+        return true;
+    }
+    gk3_slot_info si;
+    gk3_bcab_get_slot(bc, suffix == "_a" ? 0 : 1, &si);
+    if (!si.successful) {
+        *why = "slot " + suffix + " is not marked successful yet (an update is being verified)";
+        return true;
+    }
+    return false;
+}
+
+std::string Handle(const std::string& req) {
+    enum Kind { kMenu, kOneShot, kDefault, kDefaultAndroid, kDefaultClear } k;
+    size_t index = 0;
+    if (req == "menu") k = kMenu;
+    else if (req == "default_android") k = kDefaultAndroid;
+    else if (req == "default_clear") k = kDefaultClear;
+    else if (StartsWith(req, "oneshot_") && ParseIndex(req.substr(8), &index)) k = kOneShot;
+    else if (StartsWith(req, "default_") && ParseIndex(req.substr(8), &index)) k = kDefault;
+    else return "error:unknown-request";
+
+    auto lk = LockReady();
+    State& s = St();
+    if (!s.bli) return "error:no-bli";
+    const uint64_t need = k == kMenu ? kFeatMenu : k == kOneShot ? kFeatOneShot : kFeatDefault;
+    if (!(s.features & need)) return "error:feature";
+    if ((k == kOneShot || k == kDefault) && index >= s.entries.size()) return "error:index";
+    if (k == kOneShot) {
+        std::string why;
+        if (AndroidPending(&why)) {
+            LOG(WARNING) << "bli: not leaving Android once: " << why;
+            return "error:android-pending";
+        }
+    }
+    bool ok = false;
+    switch (k) {
+        case kMenu:
+            ok = efivars::WriteString("LoaderConfigTimeoutOneShot", efivars::FromAscii("menu-force"));
+            break;
+        case kOneShot:
+            ok = efivars::WriteString("LoaderEntryOneShot", s.entries[index]);
+            break;
+        case kDefault:
+            ok = efivars::WriteString("LoaderEntryDefault", s.entries[index]);
+            break;
+        case kDefaultAndroid:
+            ok = efivars::WriteString("LoaderEntryDefault", s.self);
+            break;
+        case kDefaultClear:
+            ok = efivars::Delete("LoaderEntryDefault");
+            break;
+    }
+    if (k == kDefault || k == kDefaultAndroid || k == kDefaultClear) ExportDefault(s);
+    return ok ? "ok" : "error:efivars";
+}
+
+void Thread() {
+    Init();
+    unsigned n = 0;
+    for (;;) {
+        android::base::WaitForProperty(kRingProp, "1");
+        SetProperty(kRingProp, "0");
+        const std::string req = GetProperty(kReqProp, "");
+        const std::string res = Handle(req);
+        LOG(INFO) << "bli: request " << req << ": " << res;
+        Out("ack", req + ":" + res + ":" + std::to_string(getpid()) + "-" + std::to_string(++n));
+    }
+}
+
+}  // namespace
+
+void StartBli() {
+    {
+        std::lock_guard<std::mutex> g(Mu());
+        St().started = true;
+    }
+    std::thread(Thread).detach();
+}
+
+std::string BliError() {
+    auto lk = LockReady();
+    return St().error;
+}
+
+std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& pred) {
+    auto lk = LockReady();
+    State& s = St();
+    std::u16string d;
+    if (!s.efivars || !efivars::ReadString("LoaderEntryDefault", &d)) return "";
+    const std::string id = Lower(Utf8(d));
+    if (!pred(id)) return "";
+    LOG(INFO) << "bli: LoaderEntryDefault=" << id << " names an entry of the old boot layout; deleting it";
+    const bool ok = efivars::Delete("LoaderEntryDefault");
+    ExportDefault(s);
+    return ok ? "" : "efivars";
+}
+
+int ShutdownMain() {
+    alarm(5);  // 超时5秒强制退出，避免阻塞init关机流程
+    const std::string pc = GetProperty("sys.powerctl", "");
+    if (!StartsWith(pc, "shutdown")) {
+        LOG(INFO) << "bli: sys.powerctl=" << pc << ": not a shutdown, keeping LoaderEntryOneShot";
+        return 0;
+    }
+    if (!efivars::Mounted()) {
+        LOG(WARNING) << "bli: shutdown: efivarfs is not mounted; nothing to do";
+        return 0;
+    }
+    std::u16string self, oneshot;
+    if (!efivars::ReadString("LoaderEntrySelected", &self) || !efivars::ReadString("LoaderEntryOneShot", &oneshot)) {
+        LOG(INFO) << "bli: shutdown: no LoaderEntrySelected or no LoaderEntryOneShot; nothing to do";
+        return 0;
+    }
+    if (oneshot != self) {
+        LOG(INFO) << "bli: shutdown: LoaderEntryOneShot=" << Utf8(oneshot) << " was set for another entry; keeping it";
+        return 0;
+    }
+    if (efivars::Delete("LoaderEntryOneShot"))
+        LOG(INFO) << "bli: shutdown: deleted LoaderEntryOneShot; the next power-on starts the boot manager's default entry";
+    else
+        LOG(ERROR) << "bli: shutdown: could not delete LoaderEntryOneShot; the next power-on starts Android";
+    return 0;
+}
+
+}  // namespace gaokun3

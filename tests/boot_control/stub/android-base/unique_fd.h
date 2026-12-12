@@ -6,6 +6,10 @@ class unique_fd {
     explicit unique_fd(int fd = -1) : fd_(fd) {}
     ~unique_fd() { if (fd_ >= 0) close(fd_); }
     int get() const { return fd_; }
+    void reset(int fd = -1) {
+        if (fd_ >= 0) close(fd_);
+        fd_ = fd;
+    }
     operator int() const { return fd_; }
     unique_fd(const unique_fd&) = delete;
   private:

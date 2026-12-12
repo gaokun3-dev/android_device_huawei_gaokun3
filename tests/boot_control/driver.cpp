@@ -6,6 +6,11 @@
 //   driver recver <file> <n>                              把记录的版本号改成 n 并重新封签（以后的格式）
 //   driver dump <file>                                    打印 GK3 记录（含版本块与事件）
 //   driver run                                            起线程、设触发属性、等 done，打印导出的属性（属性来自 GK3T_PROPS）
+//   driver bli                                            只起启动管理器变量的线程，等 bli 导出后打印属性
+//   driver request <req>                                  像 rc 那样设 request + ring=1，等 ack 并打印
+//   driver shutdown                                       ShutdownMain()（sys.powerctl 来自 GK3T_PROPS）
+//   driver bcab <file> <a|b> <successful 0|1>             在 misc 里写安装器初始化的 bootloader_control（该槽 15/6），可标成功
+//   driver bcb <file> <command>                           在 misc 开头写 BCB 的 command
 // 假 efivarfs（EfiVars.h 的 kEfiVarsDir 被 run.sh 换成测试目录）：
 //   driver efv-set <name> <attr hex> <utf8>…              直接造文件：属性 + 各串的 UTF-16LE + 00 00（多个串 = 列表）
 //   driver efv-set-u64 <name> <hex>                       造 LoaderFeatures 那样的 8 字节小端 u64（属性 0x06）
@@ -28,6 +33,7 @@
 #include <android-base/properties.h>
 #include <gk3core.h>
 
+#include "Bli.h"
 #include "EfiVars.h"
 #include "Gk3Boot.h"
 
@@ -112,6 +118,18 @@ static int Efv(int argc, char** argv) {
     }
     printf("ioctl get=%d set=%d\n", gk3t_getflags.load(), gk3t_setflags.load());
     return rc;
+}
+
+static void PrintBli() {
+    auto get = [](const std::string& k) {
+        return android::base::GetProperty("vendor.gaokun3.bootentry." + k, "<unset>");
+    };
+    for (const char* k : {"bli", "self", "entries", "menu_ok", "oneshot_ok", "default_ok", "default", "default_index"})
+        printf("bootentry.%s=%s\n", k, get(k).c_str());
+    for (int i = 0; i < 17; i++) {
+        std::string v = get("entry." + std::to_string(i));
+        if (v != "<unset>") printf("bootentry.entry.%d=%s\n", i, v.c_str());
+    }
 }
 
 static gk3_ev_code Code(const char* n) {
@@ -212,7 +230,51 @@ int main(int argc, char** argv) {
         printf("tail bytes 10240..12287 preserved: %s\n", tail_ok ? "yes" : "NO");
         return 0;
     }
+    if (argc >= 5 && !strcmp(argv[1], "bcab")) {
+        Load(argv[2], m);
+        unsigned slot = argv[3][0] == 'b';
+        gk3_bcab_init_install(m + GK3_MISC_BCAB_OFF, slot);
+        if (atoi(argv[4])) gk3_bcab_mark_successful(m + GK3_MISC_BCAB_OFF, slot);
+        Save(argv[2], m);
+        return 0;
+    }
+    if (argc >= 4 && !strcmp(argv[1], "bcb")) {
+        Load(argv[2], m);
+        memset(m, 0, 32);
+        strncpy((char*)m, argv[3], 31);
+        Save(argv[2], m);
+        return 0;
+    }
+    if (argc >= 2 && !strcmp(argv[1], "bli")) {
+        gaokun3::StartBli();
+        for (int i = 0; i < 500 && android::base::GetProperty("vendor.gaokun3.bootentry.bli", "").empty(); i++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        PrintBli();
+        printf("ioctl get=%d set=%d\n", gk3t_getflags.load(), gk3t_setflags.load());
+        return 0;
+    }
+    if (argc >= 3 && !strcmp(argv[1], "request")) {
+        gaokun3::StartBli();
+        const std::string before = android::base::GetProperty("vendor.gaokun3.bootentry.ack", "");
+        // = android.hardware.boot-service.gaokun3.rc 的 on property:sys.gaokun3.bootreq=… 那两行
+        android::base::SetProperty("vendor.gaokun3.bootentry.request", argv[2]);
+        android::base::SetProperty("vendor.gaokun3.bootentry.ring", "1");
+        for (int i = 0; i < 500 && android::base::GetProperty("vendor.gaokun3.bootentry.ack", "") == before; i++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        printf("ack=%s\n", android::base::GetProperty("vendor.gaokun3.bootentry.ack", "<none>").c_str());
+        printf("ring=%s\n", android::base::GetProperty("vendor.gaokun3.bootentry.ring", "").c_str());
+        PrintBli();
+        printf("ioctl get=%d set=%d\n", gk3t_getflags.load(), gk3t_setflags.load());
+        return 0;
+    }
+    if (argc >= 2 && !strcmp(argv[1], "shutdown")) {
+        int rc = gaokun3::ShutdownMain();
+        alarm(0);
+        printf("rc=%d\n", rc);
+        return 0;
+    }
     if (argc >= 2 && !strcmp(argv[1], "run")) {
+        gaokun3::StartBli();
         gaokun3::StartBootCompletedWorker();
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
         android::base::SetProperty("vendor.gaokun3.boot.done", "1");
@@ -222,6 +284,7 @@ int main(int argc, char** argv) {
                               "via", "mode", "bypassed", "windows", "default_pending", "menu"})
             printf("bootentry.%s=%s\n", k,
                    android::base::GetProperty(std::string("vendor.gaokun3.bootentry.") + k, "<unset>").c_str());
+        PrintBli();
         printf("mounts: ro=%d rw=%d\n", g_ro_mounts.load(), g_rw_mounts.load());
         return 0;
     }

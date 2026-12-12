@@ -1,0 +1,33 @@
+/*
+ * 经Boot Loader Interface变量与外层启动管理器（Visor或systemd-boot）交互：开机预置、Parts的请求、属性导出与关机。
+ * Android只读写标准变量，不改外层的任何配置文件；条目ID一律取外层给出的LoaderEntrySelected与LoaderEntries。
+ *
+ * Copyright 2026 The gaokun-android contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#pragma once
+
+#include <functional>
+#include <string>
+
+namespace gaokun3 {
+
+// HAL启动后调用一次，立即返回；在分离的线程里读取外层的变量、导出vendor.gaokun3.bootentry.*（bli、self、entries、
+// entry.<i>、menu_ok、oneshot_ok、default_ok、default、default_index），做开机预置（LoaderEntryOneShot写成
+// LoaderEntrySelected的值，Android里的重启仍回到Android），然后处理Parts经rc转来的请求。
+void StartBli();
+
+// efivarfs不可用或开机预置写入失败时返回"efivars"，否则返回空串（开机完成线程据此汇总error）。
+// 在启动时的读取完成之前调用会等它完成。
+std::string BliError();
+
+// LoaderEntryDefault存在且pred(小写的ID)为真时删除它，并更新default与default_index。
+// 返回空串表示无需处理或已删除，"efivars"表示删除失败。
+std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& pred);
+
+// --gk3-shutdown（rc的on shutdown调用，不注册binder服务、不启动线程）：正常关机且LoaderEntryOneShot等于
+// LoaderEntrySelected时删除它，下次开机进入外层的默认项；重启时保留，仍回到Android。总是返回0，不阻塞关机。
+int ShutdownMain();
+
+}  // namespace gaokun3
