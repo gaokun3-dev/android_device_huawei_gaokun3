@@ -1,14 +1,22 @@
 #!/bin/bash
-# OTA postinstall（device/huawei/gaokun3/bin/gaokun3-ota-postinstall.sh）的离线测试：选直连条目（OTA-9 + S9 的排除规则）
-# 与统一启动入口一节（gk3_deploy）；T 组：双系统的 loader.conf timeout（U13）。
+# OTA postinstall（device/huawei/gaokun3/bin/gaokun3-ota-postinstall.sh）的离线测试。
 #
 #   bash tests/postinstall/run.sh
 #
-# 做法（harness.sh）：脚本原样拷出来，只把 /dev/block/by-name/、/mnt/gaokun3_ota_esp、/mnt/gaokun3_esp_probe 换成测试目录；
-# mount / umount / getprop / df / stat / sync / toybox 用桩（mount 不真挂，ESP 就是个目录），解包器换成写死内容的桩。
-# 每个场景用 mksh（设备上的 /system/bin/sh 是 mksh）、dash、ksh 各跑一遍 —— 找不到的 shell 跳过（brew install mksh）。
+# 做法（harness.sh）：脚本原样拷出来，只把 /dev/block/by-name/、/dev/urandom、/mnt/gaokun3_ota_esp、/mnt/gaokun3_esp_probe
+# 换成测试目录；mount / umount / df / stat / sync / toybox 用桩（mount 不真挂，ESP 就是个目录），解包器换成写死内容的桩，
+# /dev/urandom 默认读出 01 23 45 67 89 ab cd ef（登记文件的 id 因此是 0123456789abcdef）。
+# 每个场景用 mksh（设备上的 /system/bin/sh 是 mksh）、dash、ksh 各跑一遍 —— 找不到的 shell 跳过。
 # GK3_PI_SHELLS="…" 换一组（可以是绝对路径，例如一个把脚本交给容器里 busybox sh 的包装脚本）。
-# F1–F9：执行端与 tools 条目（GK3_PI_FAIL_CP 模拟写失败）。
+#
+# D：旧布局选直连条目（只认 <32 位 hex>-android-<槽>.conf 且 linux 行恰为 /<同一 mid>/android/slot_<槽>/Image）与
+#    force_normal_boot。N：新布局（版本目录 + 登记文件的格式与字节、同版本不登记、写失败中止）。
+# O：旧布局迁移（指针文件取旧入口条目 efi 行的版本、只在没有或无效时写、所指的二进制不认得 recovery 放在 boot 里时不写；
+#    第一级与 gk3-android.conf 只在没有时写；旧入口条目只换 efi 行、删 version 行；带计数的改名；off 模式两槽新建；
+#    删 .staged；指针、登记文件与第一级都早于改写；写失败中止且不改写旧条目；重复运行幂等）。
+# R：救援条目。T：loader.conf 一概不改（迁移之后只由 HAL 删我们写的 default 行）。
+# X（先运行过 tests/boot_control/run.sh 才有）：postinstall 的输出 → 第一级采纳登记（boot_control 测试程序的 s1，用 libgk3core
+#    的 gk3_s1_decide）→ HAL 开机完成 → 提交与清理之后的 ESP 逐项比对；misc 用 gk3boot 的 gk3-misc init 初始化、dump 检查。
 #
 # ⚠️ 测的是 shell 逻辑：真 vfat、toybox 的各命令细节、SELinux（postinstall 跑在旧槽策略下）要上机看。
 set -u
@@ -16,182 +24,228 @@ H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TO=${GK3_TEST_OUT:-${TMPDIR:-/tmp}/gaokun3-tests}            # 与 boot_control/run.sh 相同
 export GK3_PI_WORK=$TO/postinstall
 P=$GK3_PI_WORK; rm -rf "$P"; mkdir -p "$P"
-EFI=$P/fake.efi; { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' x; } > "$EFI"
-# 认得recovery放在boot里的结构的入口：二进制里有androidboot.force_normal_boot（postinstall据此判断）
-EFIRAB=$P/fake-rab.efi; { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' y; printf 'androidboot.force_normal_boot'; } > "$EFIRAB"
-# 执行端 fastboot.img 的替身：gzip 魔数开头（HAL 要认）；FBBIG 用来测空间账（约 3000 KB）
+# vendor 里的 gk3boot：第二级（认得第一级与 recovery 放在 boot 里的结构）、第一级、执行端
+EFI=$P/fake.efi; { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' x; printf 'gk3.s1abi= androidboot.force_normal_boot'; } > "$EFI"
+EFI2=$P/fake2.efi; { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' z; printf 'gk3.s1abi= androidboot.force_normal_boot'; } > "$EFI2"
+STAGE1=$P/fake-stage1.efi; { printf 'MZ'; head -c 2000 /dev/zero | tr '\0' s; printf 'gk3boot-stage1 0.4.0'; } > "$STAGE1"
 FB=$P/fake-fastboot.img; { printf '\037\213\010'; head -c 65536 /dev/zero | tr '\0' f; } > "$FB"
-FBBIG=$P/fake-fastboot-big.img; { printf '\037\213\010'; head -c 3072000 /dev/zero | tr '\0' g; } > "$FBBIG"
-TOOLS_V() { printf 'title      Android fastboot / boot menu\nversion    gk3boot-%s\nsort-key   0gk3tools\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.action=fastboot' "$1" "$1"; }
-V1=0.9.0-test.g0123456789ab
-MID=8a29534fa802480d9fbb71aa18c01d7b
-E=$P/run/esp/loader/entries
+# 0.3.0 的第二级：认得 recovery 放在 boot 里（EFIRAB）与不认得的（EFIOLD）
+EFIRAB=$P/old-rab.efi; { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' y; printf 'androidboot.force_normal_boot'; } > "$EFIRAB"
+EFIOLD=$P/old.efi; { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' o; } > "$EFIOLD"
+V1=0.4.0; V0=0.3.0
+MID=8a29534fa802480d9fbb71aa18c01d7b; MID2=0123456789abcdef0123456789abcdef
+E=$P/run/esp/loader/entries; GD=$P/run/esp/EFI/gk3boot
+ANDROID_ENTRY='title      Android
+sort-key   0gk3
+efi        /EFI/gk3boot/gk3boot.efi
+'
 PASS=0; FAIL=0
 ok()  { echo "    ✓ $*"; PASS=$((PASS+1)); }
 bad() { echo "    ✗ $*"; FAIL=$((FAIL+1)); }
 chk() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
-sc() {   # sc <名字> <mode> <vendor 版本或空> [vendor 的 fastboot.img]
-    S=$P/sc-$1; rm -rf "$S"; mkdir -p "$S"; bash "$H/mkesp.sh" "$S"
-    printf '%s' "$2" > "$S/mode"
-    if [ -n "$3" ]; then mkdir -p "$S/vendor/boot/gk3boot"; cp "$EFI" "$S/vendor/boot/gk3boot/gk3boot.efi"; echo "$3" > "$S/vendor/boot/gk3boot/version"; fi
-    if [ -n "${4:-}" ]; then cp "$4" "$S/vendor/boot/gk3boot/fastboot.img"; fi
+md5q() { if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
+vendor() {   # vendor <场景> <版本|空> [第一级 yes|no] [执行端 yes|no]：vendor 里的 boot/gk3boot/
+    rm -rf "$P/sc-$1/vendor"; [ -n "$2" ] || return 0
+    mkdir -p "$P/sc-$1/vendor/boot/gk3boot"; cp "$EFI" "$P/sc-$1/vendor/boot/gk3boot/gk3boot.efi"; echo "$2" > "$P/sc-$1/vendor/boot/gk3boot/version"
+    [ "${3:-yes}" = yes ] && cp "$STAGE1" "$P/sc-$1/vendor/boot/gk3boot/gk3boot-stage1.efi"
+    [ "${4:-yes}" = yes ] && cp "$FB" "$P/sc-$1/vendor/boot/gk3boot/fastboot.img"
+    return 0
 }
-act() {   # act <场景> <版本> <observe> <条目文件名…>：放现役 / 上一版条目（与 HAL 的 EntryText 同格式）
-    S=$P/sc-$1; v=$2; o=$3; shift 3
-    mkdir -p "$S/esp/EFI/gk3boot/$v"; cp "$EFI" "$S/esp/EFI/gk3boot/$v/gk3boot.efi"
-    for n in "$@"; do x=${n#gk3*-android-}; x=${x%%[.+]*}
-      printf 'title      Android\nversion    gk3boot-%s\nsort-key   0gk3\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.observe=%s gk3.hint=%s\n' "$v" "$v" "$o" "$x" > "$S/esp/loader/entries/$n"
-    done
+sc() {   # sc <名字> <vendor 版本或空>：旧布局（安装器装出来的直连条目与内核副本）
+    S=$P/sc-$1; rm -rf "$S"; mkdir -p "$S"; bash "$H/mkesp.sh" "$S"; vendor "$1" "$2"
 }
-go() { OUT=$(bash "$H/harness.sh" "$SH" "$P/sc-$1" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p'); }
-gk() { (cd "$E" && ls | grep -E '^gk3' | tr '\n' ' '); }
+scn() {   # scn <名字> <vendor 版本或空> <ESP 上的当前版本>：新布局（安装器装的第一级、版本目录、current、gk3-android.conf）
+    S=$P/sc-$1; rm -rf "$S"; mkdir -p "$S/esp/loader/entries" "$S/esp/EFI/gk3boot/$3" "$S/esp/EFI/BOOT"
+    printf 'MZvisor' > "$S/esp/EFI/BOOT/BOOTAA64.EFI"; cp "$STAGE1" "$S/esp/EFI/gk3boot/gk3boot.efi"
+    cp "$EFI2" "$S/esp/EFI/gk3boot/$3/gk3boot.efi"; cp "$FB" "$S/esp/EFI/gk3boot/$3/fastboot.img"
+    printf '%s\n' "$3" > "$S/esp/EFI/gk3boot/current"; printf '%s' "$ANDROID_ENTRY" > "$S/esp/loader/entries/gk3-android.conf"
+    vendor "$1" "$2"
+}
+oldent() {   # oldent <场景> <文件名> <版本> <槽> [第二级 rab|old]：0.3.0 部署的旧入口条目，与它的版本目录
+    S=$P/sc-$1; mkdir -p "$S/esp/EFI/gk3boot/$3"
+    [ -f "$S/esp/EFI/gk3boot/$3/gk3boot.efi" ] || cp "$([ "${5:-rab}" = rab ] && echo "$EFIRAB" || echo "$EFIOLD")" "$S/esp/EFI/gk3boot/$3/gk3boot.efi"
+    printf 'title      Android\nversion    gk3boot-%s\nsort-key   0gk3\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.observe=0 gk3.hint=%s gk3.dispatch=1\n' "$3" "$3" "$4" > "$S/esp/loader/entries/$2"
+}
+migrated() {   # 旧入口条目改写之后的正文（只换 efi 行、删 version 行）
+    printf 'title      Android\nsort-key   0gk3\nefi        /EFI/gk3boot/gk3boot.efi\noptions    gk3.observe=0 gk3.hint=%s gk3.dispatch=1\n' "$1"
+}
+go() {   # go <场景> [目标槽 0|1]（其余经环境变量交给 harness）
+    OUT=$(bash "$H/harness.sh" "$SH" "$P/sc-$1" "${2:-1}" 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+}
+gk() { (cd "$E" && LC_ALL=C ls | grep -E '^gk3' | tr '\n' ' '); }
+gls() { (cd "$GD" && LC_ALL=C ls | tr '\n' ' '); }
+same() { cmp -s "$1" "$2"; }
+snap() { (cd "$1" && find . -type f | LC_ALL=C sort | while read -r f; do echo "$(md5q "$f") $f"; done); }
+TRIAL1="GK3TRIAL 1
+version=$V1
+slot=b
+tries=3
+id=0123456789abcdef"
+noleft() { ! find "$P/run/esp" -name '*.new' | grep -q .; }
 
 for SH in ${GK3_PI_SHELLS:-mksh dash ksh}; do
 command -v "$SH" >/dev/null || { echo "════════ ${SH}：没装，跳过"; continue; }
 echo "════════ $SH"
 
-echo "  D1 直连 a/b + 祝福过的 gk3boot-android-b.conf + gk3prev-android-b.conf + 一个前缀多一位的假直连条目（OTA-9 只认 <32 位 hex>）"
-sc d1 observe ""
-act d1 "$V1" 1 gk3boot-android-b.conf gk3prev-android-b.conf
+echo "  D1 旧布局：直连 a/b + 一个前缀多一位的假直连条目（只认 <32 位 hex>）⇒ 选中 $MID-android-b.conf"
+sc d1 "$V1"
 cp "$P/sc-d1/esp/loader/entries/$MID-android-b.conf" "$P/sc-d1/esp/loader/entries/X$MID-android-b.conf"
 go d1
-chk "RC=0、选中的是直连条目" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "启动项 = $MID-android-b.conf"'
+chk "RC=0、选中的是直连条目" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "entry = $MID-android-b.conf"'
 chk "直连条目options同步（旧结构的ramdisk：不加force_normal_boot）、内核写进slot_b" 'grep -qx "options    console=tty0 foo=bar androidboot.slot_suffix=_b" "$E/$MID-android-b.conf" && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = IMAGE ]'
-chk "gk3boot / gk3prev 条目没被碰（vendor 不带入口）" 'grep -q "^options    gk3.observe=1 gk3.hint=b" "$E/gk3boot-android-b.conf" && [ -f "$E/gk3prev-android-b.conf" ]'
 
-echo "  D2解包器报first_stage_ramdisk=yes（recovery放在boot里）⇒ 直连条目多一项androidboot.force_normal_boot=1；已带的不重复"
-sc d2 observe ""
+echo "  D1b 名字像直连条目、linux 行被用户改过的不算（也不因它中止）"
+sc d1b "$V1"
+sed 's#slot_b/Image#slot_b/Image-custom#; s#'"$MID"'#'"$MID2"'#g' "$P/sc-d1b/esp/loader/entries/$MID-android-b.conf" > "$P/sc-d1b/esp/loader/entries/$MID2-android-b.conf"
+go d1b
+chk "RC=0、选中 $MID 的、用户的那个原样" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "entry = $MID-android-b.conf" && grep -q "Image-custom" "$E/$MID2-android-b.conf" && grep -q "^options    old" "$E/$MID2-android-b.conf"'
+
+echo "  D2 解包器报first_stage_ramdisk=yes（recovery放在boot里）⇒ 直连条目多一项androidboot.force_normal_boot=1；已带的不重复"
+sc d2 "$V1"
 OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-d2" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
 chk "RC=0、options = cmdline + slot_suffix + force_normal_boot" '[ "$RC" = 0 ] && grep -qx "options    console=tty0 foo=bar androidboot.slot_suffix=_b androidboot.force_normal_boot=1" "$E/$MID-android-b.conf"'
-sc d2b observe ""
+sc d2b "$V1"
 OUT=$(GK3_PI_FIRST_STAGE=yes GK3_PI_CMDLINE="console=tty0 androidboot.force_normal_boot=1" bash "$H/harness.sh" "$SH" "$P/sc-d2b" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
 chk "RC=0、cmdline里已带force_normal_boot时不重复" '[ "$RC" = 0 ] && grep -qx "options    console=tty0 androidboot.force_normal_boot=1 androidboot.slot_suffix=_b" "$E/$MID-android-b.conf"'
 
-echo "  P1 没设属性（off）、ESP 上没有入口 ⇒ 什么都不做"
-sc p1 "" "$V1"; go p1
-chk "RC=0、没有 gk3 条目、没有 EFI/gk3boot" '[ "$RC" = 0 ] && [ -z "$(gk)" ] && [ ! -e "$P/run/esp/EFI/gk3boot" ]'
+echo "  N1 新布局、第一次 OTA（ESP 上当前版本 0.3.9）⇒ 写 EFI/gk3boot/$V1/ 与登记文件；不同步内核、不动条目"
+scn n1 "$V1" 0.3.9; N0=$(snap "$P/sc-n1/esp"); go n1
+chk "RC=0、版本目录与 vendor 逐字节相同、没有 .new" '[ "$RC" = 0 ] && same "$EFI" "$GD/$V1/gk3boot.efi" && same "$FB" "$GD/$V1/fastboot.img" && noleft'
+chk "登记文件逐字节（4.5 的格式，slot=b、tries=3、id 取 /dev/urandom）" '[ "$(cat "$GD/trial"; echo x)" = "${TRIAL1}
+x" ]'
+chk "原有文件一个没变（第一级、0.3.9、current、条目、BOOTAA64.EFI）" '[ "$(snap "$P/run/esp" | grep -v -e "/$V1/" -e "/trial$")" = "$N0" ]'
+chk "没有内核副本" '! ls "$P/run/esp" | grep -q "$MID"'
 
-echo "  P2 observe、第一次部署"
-sc p2 observe "$V1"; go p2
-chk "RC=0、条目 = +3 ×2" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf " ]'
-chk "二进制写好、与 vendor 一致、没有 .new" 'cmp -s "$EFI" "$P/run/esp/EFI/gk3boot/$V1/gk3boot.efi" && ! find "$P/run/esp" -name "*.new" | grep -q .'
-chk "条目正文" '[ "$(cat "$E/gk3boot-android-b+3.conf")" = "$(printf "title      Android (gk3boot observe)\nversion    gk3boot-%s\nsort-key   0gk3\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.observe=1 gk3.hint=b" $V1 $V1)" ]'
-chk "直连条目照常同步、内核照常写" 'grep -q "^options    console=tty0 foo=bar androidboot.slot_suffix=_b" "$E/$MID-android-b.conf" && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = IMAGE ]'
-rm -rf "$P/p2-esp"; cp -R "$P/run/esp" "$P/p2-esp"
+echo "  N2 新布局、current 已是 $V1、版本目录逐字节相同 ⇒ 不写、不登记"
+scn n2 "$V1" "$V1"; cp "$EFI" "$P/sc-n2/esp/EFI/gk3boot/$V1/gk3boot.efi"; N0=$(snap "$P/sc-n2/esp"); go n2
+chk "RC=0、ESP 一字未改" '[ "$RC" = 0 ] && [ "$(snap "$P/run/esp")" = "$N0" ] && echo "$OUT" | grep -q "nothing to register"'
 
-echo "  P3 observe、ESP 上已是这一版这个模式（一个祝福过、一个 +2-1）、有陈旧 .staged ⇒ 条目不动、清 .staged"
-sc p3 observe "$V1"; act p3 "$V1" 1 gk3boot-android-a.conf gk3boot-android-b+2-1.conf
-printf 'x\n' > "$P/sc-p3/esp/loader/entries/gk3boot-android-a.conf.staged"
-go p3
-chk "条目不变、陈旧 .staged 被清" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-b+2-1.conf " ]'
+echo "  N3 新布局、current 是 $V1 但版本目录里的 gk3boot.efi 不同（同一版本串重新构建）⇒ 重写并登记"
+scn n3 "$V1" "$V1"; go n3
+chk "RC=0、gk3boot.efi 换成 vendor 的、登记文件写了" '[ "$RC" = 0 ] && same "$EFI" "$GD/$V1/gk3boot.efi" && [ -f "$GD/trial" ]'
 
-echo "  P4 action、ESP 上是同版本 observe ⇒ 写 .staged（observe=0），现役不动"
-sc p4 action "$V1"; act p4 "$V1" 1 gk3boot-android-a.conf gk3boot-android-b.conf; go p4
-chk "现役 + .staged ×2" '[ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-android-b.conf.staged " ]'
-chk ".staged 是 observe=0、title Android" 'grep -q "^options    gk3.observe=0 gk3.hint=a gk3.dispatch=1$" "$E/gk3boot-android-a.conf.staged" && grep -q "^title      Android$" "$E/gk3boot-android-a.conf.staged"'
+echo "  N4 写版本目录或登记文件失败 ⇒ 中止 OTA、不留登记文件"
+scn n4 "$V1" 0.3.9; GK3_PI_FAIL_CP=/$V1/gk3boot.efi.new go n4
+chk "gk3boot.efi 写失败 ⇒ RC=1、没有登记文件、没有 .new" '[ "$RC" = 1 ] && [ ! -e "$GD/trial" ] && [ ! -e "$GD/$V1/gk3boot.efi" ] && noleft'
+GK3_PI_FAIL_CP=/$V1/fastboot.img.new go n4
+chk "fastboot.img 写失败 ⇒ RC=1、没有登记文件" '[ "$RC" = 1 ] && [ ! -e "$GD/trial" ] && noleft'
+GK3_PI_FAIL_MV=/EFI/gk3boot/trial go n4
+chk "登记文件改名失败 ⇒ RC=1、没有登记文件、没有 trial.new" '[ "$RC" = 1 ] && [ ! -e "$GD/trial" ] && noleft'
 
-echo "  P5 vendor 是新版 V2、ESP 上现役 V1 ⇒ V2 目录 + .staged，V1 原样"
-sc p5 action V2; act p5 "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf; go p5
-chk "V1、V2 目录都在" '[ -f "$P/run/esp/EFI/gk3boot/$V1/gk3boot.efi" ] && [ -f "$P/run/esp/EFI/gk3boot/V2/gk3boot.efi" ]'
-chk ".staged 指 V2、现役仍指 V1" 'grep -qF "/EFI/gk3boot/V2/gk3boot.efi" "$E/gk3boot-android-b.conf.staged" && grep -qF "/EFI/gk3boot/$V1/" "$E/gk3boot-android-b.conf"'
+echo "  N5 新布局、vendor 不带 gk3boot ⇒ 跳过、OTA 照常成功、ESP 不变"
+scn n5 "" 0.3.9; N0=$(snap "$P/sc-n5/esp"); go n5
+chk "RC=0、ESP 一字未改" '[ "$RC" = 0 ] && [ "$(snap "$P/run/esp")" = "$N0" ]'
 
-echo "  P5b recovery放在boot里、现役V1与gk3prev不认得这种结构 ⇒ 不暂存，直接启用V2（+8，多于tries），删掉旧现役与gk3prev"
-sc p5b action V2; cp "$EFIRAB" "$P/sc-p5b/vendor/boot/gk3boot/gk3boot.efi"
-act p5b "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf gk3prev-android-b.conf
-OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-p5b" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
-chk "RC=0、条目 = V2的+8 ×2，没有.staged与gk3prev" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a+8.conf gk3boot-android-b+8.conf " ] && grep -qF "/EFI/gk3boot/V2/gk3boot.efi" "$E/gk3boot-android-b+8.conf"'
-chk "直连条目带force_normal_boot" 'grep -qx "options    console=tty0 foo=bar androidboot.slot_suffix=_b androidboot.force_normal_boot=1" "$E/$MID-android-b.conf"'
+echo "  N6 新布局、空间不够（版本目录要 132 KB：gk3boot.efi 3 KB + fastboot.img 65 KB + 64 KB，只剩 120 KB）⇒ 中止"
+scn n6 "$V1" 0.3.9; FREE_KB=120 go n6
+chk "RC=1、没写版本目录" '[ "$RC" = 1 ] && [ ! -e "$GD/$V1" ] && echo "$OUT" | grep -q "not enough space"'
+FREE_KB=140 go n6
+chk "剩 140 KB ⇒ 够" '[ "$RC" = 0 ] && [ -f "$GD/trial" ]'
 
-echo "  P5e recovery放在boot里、现役V1不认得、新vendor不带入口 ⇒ 删掉旧入口的条目，由直连条目启动新槽"
-sc p5e action ""; act p5e "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf gk3prev-android-b.conf
-OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-p5e" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
-chk "RC=0、没有gk3条目、直连条目带force_normal_boot" '[ "$RC" = 0 ] && [ -z "$(gk)" ] && grep -qx "options    console=tty0 foo=bar androidboot.slot_suffix=_b androidboot.force_normal_boot=1" "$E/$MID-android-b.conf"'
+echo "  N7 vendor 的版本串不合规（current、带 /）⇒ 中止"
+scn n7 current 0.3.9; go n7
+chk "current ⇒ RC=1" '[ "$RC" = 1 ] && [ ! -e "$GD/trial" ]'
+scn n7 'a/b' 0.3.9; go n7
+chk "a/b ⇒ RC=1" '[ "$RC" = 1 ] && [ ! -e "$GD/trial" ]'
 
-echo "  P5c recovery放在boot里、现役V1认得、gk3prev V0不认得 ⇒ 照常暂存V2，只删gk3prev"
-sc p5c action V2; cp "$EFIRAB" "$P/sc-p5c/vendor/boot/gk3boot/gk3boot.efi"
-act p5c "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf; cp "$EFIRAB" "$P/sc-p5c/esp/EFI/gk3boot/$V1/gk3boot.efi"
-act p5c V0 0 gk3prev-android-b.conf
-OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-p5c" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
-chk "RC=0、现役 + .staged ×2，gk3prev删掉" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-android-b.conf.staged " ] && grep -qF "/EFI/gk3boot/$V1/" "$E/gk3boot-android-b.conf"'
+echo "  N8 读不到 /dev/urandom ⇒ id 改用时间与 \$RANDOM：仍是 16 位小写十六进制、不为全 0"
+scn n8 "$V1" 0.3.9; echo none > "$P/sc-n8/urandom"; go n8
+chk "RC=0、id 合规" '[ "$RC" = 0 ] && id=$(sed -n "s/^id=//p" "$GD/trial") && echo "$id" | grep -qx "[0-9a-f]\{16\}" && [ "$id" != 0000000000000000 ]'
 
-echo "  P5d 旧结构（first_stage_ramdisk=no）、现役V1不认得新结构 ⇒ 照常暂存，gk3prev不动"
-sc p5d action V2; cp "$EFIRAB" "$P/sc-p5d/vendor/boot/gk3boot/gk3boot.efi"
-act p5d "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf gk3prev-android-b.conf; go p5d
-chk "RC=0、现役 + .staged ×2 + gk3prev" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-android-b.conf.staged gk3prev-android-b.conf " ]'
+echo "  N9 ESP 上既没有第一级也没有直连条目 ⇒ 中止"
+scn n9 "$V1" 0.3.9; rm "$P/sc-n9/esp/EFI/gk3boot/gk3boot.efi"; go n9
+chk "RC=1、说明原因" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "neither the gk3boot first stage"'
 
-echo "  P6 off、ESP 上有现役 / +3 / gk3prev / .staged ⇒ 条目全删、目录留着"
-sc p6 off "$V1"; act p6 "$V1" 0 gk3boot-android-a.conf gk3boot-android-b+3.conf gk3prev-android-a.conf gk3boot-android-b.conf.staged; go p6
-chk "没有 gk3 条目、目录还在、直连条目还在" '[ "$RC" = 0 ] && [ -z "$(gk)" ] && [ -d "$P/run/esp/EFI/gk3boot/$V1" ] && [ -f "$E/$MID-android-a.conf" ]'
+echo "  O1 旧布局迁移（目标 b）：b 有旧入口条目、a 只有 +3 的、另有 .staged、gk3prev、gk3boot-tools.conf"
+sc o1 "$V1"; oldent o1 gk3boot-android-b.conf "$V0" b; oldent o1 gk3boot-android-a+3.conf "$V0" a
+printf 'efi /EFI/gk3boot/%s/gk3boot.efi\n' "$V0" > "$P/sc-o1/esp/loader/entries/gk3boot-android-a.conf.staged"
+printf 'title      Android (previous loader)\nsort-key   0gk3prev\nefi        /EFI/gk3boot/0.2.9/gk3boot.efi\n' > "$P/sc-o1/esp/loader/entries/gk3prev-android-b.conf"
+printf 'title      Android fastboot / boot menu\nsort-key   0gk3tools\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.action=fastboot\n' "$V0" > "$P/sc-o1/esp/loader/entries/gk3boot-tools.conf"
+LC0=$(md5q "$P/sc-o1/esp/loader/loader.conf"); PR0=$(md5q "$P/sc-o1/esp/loader/entries/gk3prev-android-b.conf"); TL0=$(md5q "$P/sc-o1/esp/loader/entries/gk3boot-tools.conf")
+OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-o1" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+chk "RC=0、内核副本与直连条目照常同步" '[ "$RC" = 0 ] && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = IMAGE ] && grep -q "androidboot.force_normal_boot=1" "$E/$MID-android-b.conf"'
+chk "指针文件 = 目标槽旧入口条目所指的 $V0" '[ "$(cat "$GD/current"; echo x)" = "$V0
+x" ]'
+chk "版本目录 $V1 与 vendor 相同、登记文件逐字节" 'same "$EFI" "$GD/$V1/gk3boot.efi" && same "$FB" "$GD/$V1/fastboot.img" && [ "$(cat "$GD/trial"; echo x)" = "${TRIAL1}
+x" ]'
+chk "第一级 = vendor 的 gk3boot-stage1.efi；gk3-android.conf 是 71 字节的正文" 'same "$STAGE1" "$GD/gk3boot.efi" && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && [ $(($(wc -c < "$E/gk3-android.conf"))) = 71 ]'
+chk "gk3boot-android-b.conf 只换 efi 行、删 version 行，其余逐字节" '[ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ]'
+chk "a 的 +3 改写成不带计数的 gk3boot-android-a.conf，原名删除" '[ "$(cat "$E/gk3boot-android-a.conf")" = "$(migrated a)" ] && [ ! -e "$E/gk3boot-android-a+3.conf" ]'
+chk "条目 = gk3-android、a、b、tools、gk3prev（.staged 删除）" '[ "$(gk)" = "gk3-android.conf gk3boot-android-a.conf gk3boot-android-b.conf gk3boot-tools.conf gk3prev-android-b.conf " ]'
+chk "gk3prev、gk3boot-tools.conf、loader.conf 一字未改；没有 .new" '[ "$(md5q "$E/gk3prev-android-b.conf")" = "$PR0" ] && [ "$(md5q "$E/gk3boot-tools.conf")" = "$TL0" ] && [ "$(md5q "$P/run/esp/loader/loader.conf")" = "$LC0" ] && noleft'
+rm -rf "$P/o1-esp"; cp -R "$P/run/esp" "$P/o1-esp"
 
-echo "  P7 非法模式 ⇒ 不动"
-sc p7 Action "$V1"; act p7 "$V1" 0 gk3boot-android-a.conf; go p7
-chk "条目不变、RC=0" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a.conf " ]'
+echo "  O1b 在 O1 的结果上再跑一次（同一份 vendor）⇒ 幂等：ESP 一字不变"
+rm -rf "$P/sc-o1/esp"; cp -R "$P/o1-esp" "$P/sc-o1/esp"; N0=$(snap "$P/o1-esp")
+OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-o1" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+chk "RC=0、ESP 与第一次的结果相同（内核副本照旧重写成同样的内容）" '[ "$RC" = 0 ] && [ "$(snap "$P/run/esp")" = "$N0" ]'
 
-echo "  P8 vendor 不带入口 ⇒ 不动"
-sc p8 action ""; act p8 "$V1" 0 gk3boot-android-a.conf; go p8
-chk "条目不变、RC=0" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a.conf " ]'
+echo "  O2 目标槽 b 没有旧入口条目、a 有 ⇒ 指针取 a 的版本；b 新建"
+sc o2 "$V1"; oldent o2 gk3boot-android-a.conf 0.2.8 a; go o2
+chk "RC=0、current=0.2.8、b 是新建的四行（options 带 gk3.hint=b gk3.dispatch=1）" '[ "$RC" = 0 ] && [ "$(cat "$GD/current")" = 0.2.8 ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ] && [ "$(cat "$E/gk3boot-android-a.conf")" = "$(migrated a)" ]'
 
-echo "  P9 空间账：可用 57360 KB（够内核的 56 MiB、不够内核 + 入口）"
-sc p9 observe "$V1"; FREE_KB=57360 go p9
-chk "observe ⇒ 空间不足、RC=1" '[ "$RC" = 1 ]'
-sc p9 off "$V1"; FREE_KB=57360 go p9
-chk "off ⇒ 照常通过" '[ "$RC" = 0 ]'
+echo "  O3 已有有效的指针文件 ⇒ 不动；所指目录没有 gk3boot.efi ⇒ 改写"
+sc o3 "$V1"; oldent o3 gk3boot-android-b.conf "$V0" b; mkdir -p "$P/sc-o3/esp/EFI/gk3boot/0.2.5"; cp "$EFIRAB" "$P/sc-o3/esp/EFI/gk3boot/0.2.5/gk3boot.efi"; echo 0.2.5 > "$P/sc-o3/esp/EFI/gk3boot/current"; go o3
+chk "current 仍是 0.2.5" '[ "$RC" = 0 ] && [ "$(cat "$GD/current")" = 0.2.5 ]'
+rm -rf "$P/sc-o3/esp/EFI/gk3boot/0.2.5"; go o3
+chk "0.2.5 没了 ⇒ current 改成 $V0" '[ "$RC" = 0 ] && [ "$(cat "$GD/current")" = "$V0" ]'
 
-echo "  P10 写二进制失败（EFI/gk3boot 是个文件）⇒ 不部署、OTA 照样成功"
-sc p10 action "$V1"; mkdir -p "$P/sc-p10/esp/EFI"; echo x > "$P/sc-p10/esp/EFI/gk3boot"; go p10
-chk "RC=0、没有 gk3 条目" '[ "$RC" = 0 ] && [ -z "$(gk)" ]'
+echo "  O4 boot 镜像带 recovery、旧入口条目所指的二进制不认得这种结构 ⇒ 不写指针文件"
+sc o4 "$V1"; oldent o4 gk3boot-android-b.conf "$V0" b old
+OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-o4" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+chk "RC=0、没有 current、旧条目照样改写" '[ "$RC" = 0 ] && [ ! -e "$GD/current" ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ] && echo "$OUT" | grep -q "does not handle recovery"'
+go o4
+chk "旧结构的 ramdisk（first_stage_ramdisk=no）⇒ 照写 current=$V0" '[ "$RC" = 0 ] && [ "$(cat "$GD/current")" = "$V0" ]'
 
-echo "  P11 版本串不合法 ⇒ 不部署"
-sc p11 action 'bad/ver'; go p11
-chk "RC=0、没有条目" '[ "$RC" = 0 ] && [ -z "$(gk)" ]'
+echo "  O5 off 模式 / 从未部署过 gk3boot（没有旧入口条目）⇒ 不写指针文件，两槽新建"
+sc o5 "$V1"; go o5
+chk "RC=0、没有 current、a 与 b 都是新建的" '[ "$RC" = 0 ] && [ ! -e "$GD/current" ] && [ "$(cat "$E/gk3boot-android-a.conf")" = "$(migrated a)" ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ] && [ -f "$GD/trial" ]'
 
-echo "  F1 action、第一次部署、vendor 带 fastboot.img ⇒ 二进制 + 执行端 + +3 ×2 + gk3boot-tools.conf"
-sc f1 action "$V1" "$FB"; go f1
-chk "RC=0、条目 = +3 ×2 + tools" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf gk3boot-tools.conf " ]'
-chk "fastboot.img 写好、与 vendor 一致、没有 .new" 'cmp -s "$FB" "$P/run/esp/EFI/gk3boot/$V1/fastboot.img" && ! find "$P/run/esp" -name "*.new" | grep -q .'
-chk "gk3boot-tools.conf 正文逐字节" '[ "$(cat "$E/gk3boot-tools.conf")" = "$(TOOLS_V "$V1")" ]'
-rm -rf "$P/f1-esp"; cp -R "$P/run/esp" "$P/f1-esp"
+echo "  O6 第一级与 gk3-android.conf 已在（内容不同）⇒ 都不动"
+sc o6 "$V1"; oldent o6 gk3boot-android-b.conf "$V0" b; printf 'MZ other stage1 gk3boot-stage1 9' > "$P/sc-o6/esp/EFI/gk3boot/gk3boot.efi"
+printf 'title      Android (mine)\nefi        /EFI/gk3boot/gk3boot.efi\n' > "$P/sc-o6/esp/loader/entries/gk3-android.conf"; go o6
+chk "RC=0、两个都原样" '[ "$RC" = 0 ] && grep -q "other stage1" "$GD/gk3boot.efi" && grep -q "(mine)" "$E/gk3-android.conf"'
 
-echo "  F2 observe、第一次部署、带 fastboot.img ⇒ 执行端照样铺（规则同 gk3boot.efi），但不写 tools"
-sc f2 observe "$V1" "$FB"; go f2
-chk "RC=0、条目 = +3 ×2、没有 tools、fastboot.img 在" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf " ] && cmp -s "$FB" "$P/run/esp/EFI/gk3boot/$V1/fastboot.img"'
+echo "  O7 用完计数的 +0-3 与 +3 并存（b）、a 是不带计数的 ⇒ b 以任一份为原件改名，带计数的都删"
+sc o7 "$V1"; oldent o7 gk3boot-android-a.conf "$V0" a; oldent o7 gk3boot-android-b+0-3.conf "$V0" b; oldent o7 gk3boot-android-b+3.conf "$V0" b; go o7
+chk "RC=0、只剩 gk3boot-android-{a,b}.conf，正文对" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3-android.conf gk3boot-android-a.conf gk3boot-android-b.conf " ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ]'
 
-echo "  F3 action、第一次部署、vendor 不带 fastboot.img ⇒ 入口照常、没有 tools"
-sc f3 action "$V1"; go f3
-chk "RC=0、条目 = +3 ×2、没有 fastboot.img" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf " ] && [ ! -e "$P/run/esp/EFI/gk3boot/$V1/fastboot.img" ]'
-chk "日志说这一版不带执行端" 'echo "$OUT" | grep -q "不带执行端"'
+echo "  O8 指针文件、登记文件与第一级都早于改写：第一级写失败（cp）⇒ 中止，旧条目原样，指针与登记已写"
+sc o8 "$V1"; oldent o8 gk3boot-android-b.conf "$V0" b; oldent o8 gk3boot-android-a+3.conf "$V0" a; B0=$(md5q "$P/sc-o8/esp/loader/entries/gk3boot-android-b.conf")
+GK3_PI_FAIL_CP=/EFI/gk3boot/gk3boot.efi.new go o8
+chk "RC=1、旧条目原样（b 未改写、a+3 还在）、没有 gk3-android.conf" '[ "$RC" = 1 ] && [ "$(md5q "$E/gk3boot-android-b.conf")" = "$B0" ] && [ -f "$E/gk3boot-android-a+3.conf" ] && [ ! -e "$E/gk3-android.conf" ]'
+chk "指针文件、版本目录与登记文件已写，第一级没有，没有 .new" '[ "$(cat "$GD/current")" = "$V0" ] && [ -f "$GD/trial" ] && [ -f "$GD/$V1/gk3boot.efi" ] && [ ! -e "$GD/gk3boot.efi" ] && noleft'
 
-echo "  F4 现役 V1（action、tools → V1），vendor V2 带执行端 ⇒ V2/ 铺齐 + .staged，tools 仍指 V1"
-sc f4 action V2 "$FB"; act f4 "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf
-TOOLS_V "$V1" > "$P/sc-f4/esp/loader/entries/gk3boot-tools.conf"; go f4
-chk "V2/ 有 gk3boot.efi + fastboot.img" '[ -f "$P/run/esp/EFI/gk3boot/V2/gk3boot.efi" ] && cmp -s "$FB" "$P/run/esp/EFI/gk3boot/V2/fastboot.img"'
-chk ".staged ×2、tools 没动（仍指 V1）" '[ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-android-b.conf.staged gk3boot-tools.conf " ] && [ "$(cat "$E/gk3boot-tools.conf")" = "$(TOOLS_V "$V1")" ]'
+echo "  O9 gk3-android.conf 写失败 ⇒ 中止，旧条目原样，第一级已写"
+GK3_PI_FAIL_MV=/loader/entries/gk3-android.conf go o8
+chk "RC=1、旧条目原样、第一级在" '[ "$RC" = 1 ] && [ "$(md5q "$E/gk3boot-android-b.conf")" = "$B0" ] && [ -f "$E/gk3boot-android-a+3.conf" ] && same "$STAGE1" "$GD/gk3boot.efi" && noleft'
 
-echo "  F5 action、ESP 上已是 V1 但没有执行端也没有 tools（上次没带 / 没写上），vendor 这次带了 ⇒ 补上，现役不动"
-sc f5 action "$V1" "$FB"; act f5 "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf; go f5
-chk "条目 = 现役 ×2 + tools，没有 .staged" '[ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-b.conf gk3boot-tools.conf " ]'
-chk "fastboot.img 补上、tools → V1" 'cmp -s "$FB" "$P/run/esp/EFI/gk3boot/$V1/fastboot.img" && [ "$(cat "$E/gk3boot-tools.conf")" = "$(TOOLS_V "$V1")" ]'
+echo "  O10 指针文件写失败 ⇒ 中止，之后的一步都不做"
+GK3_PI_FAIL_MV=/EFI/gk3boot/current go o8
+chk "RC=1、没有 current、登记文件、第一级，旧条目原样" '[ "$RC" = 1 ] && [ ! -e "$GD/current" ] && [ ! -e "$GD/trial" ] && [ ! -e "$GD/gk3boot.efi" ] && [ "$(md5q "$E/gk3boot-android-b.conf")" = "$B0" ] && noleft'
 
-echo "  F6 observe、ESP 上已是 V1 observe、却留着一个 tools ⇒ 删掉它"
-sc f6 observe "$V1" "$FB"; act f6 "$V1" 1 gk3boot-android-a.conf gk3boot-android-b.conf; TOOLS_V "$V1" > "$P/sc-f6/esp/loader/entries/gk3boot-tools.conf"; go f6
-chk "没有 tools、现役不动" '[ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-b.conf " ]'
+echo "  O11 版本目录写失败 ⇒ 中止：指针已写，没有登记文件与第一级，旧条目原样"
+GK3_PI_FAIL_CP=/$V1/gk3boot.efi.new go o8
+chk "RC=1" '[ "$RC" = 1 ] && [ "$(cat "$GD/current")" = "$V0" ] && [ ! -e "$GD/trial" ] && [ ! -e "$GD/gk3boot.efi" ] && [ "$(md5q "$E/gk3boot-android-b.conf")" = "$B0" ]'
 
-echo "  F7 off、ESP 上有 tools ⇒ 与其他入口条目一起删"
-sc f7 off "$V1" "$FB"; act f7 "$V1" 0 gk3boot-android-a.conf gk3prev-android-a.conf; TOOLS_V "$V1" > "$P/sc-f7/esp/loader/entries/gk3boot-tools.conf"; go f7
-chk "RC=0、没有任何 gk3 条目、日志数到 3 个" '[ "$RC" = 0 ] && [ -z "$(gk)" ] && echo "$OUT" | grep -q "删掉 3 个入口条目"'
+echo "  O12 改写旧条目失败 ⇒ 中止（前面几步都已写好）"
+GK3_PI_FAIL_MV=/loader/entries/gk3boot-android-a.conf go o8
+chk "RC=1、指针、登记文件、第一级、gk3-android.conf 都在" '[ "$RC" = 1 ] && [ -f "$GD/current" ] && [ -f "$GD/trial" ] && [ -f "$GD/gk3boot.efi" ] && [ -f "$E/gk3-android.conf" ] && noleft'
 
-echo "  F8 写 fastboot.img 失败（cp 报 ESP 满）⇒ 入口照常部署、没有 tools、没有 .new、OTA 成功"
-sc f8 action "$V1" "$FB"; OUT=$(GK3_PI_FAIL_CP=fastboot.img.new bash "$H/harness.sh" "$SH" "$P/sc-f8" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
-chk "RC=0、条目 = +3 ×2、没有 tools、没有 fastboot.img / .new" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf " ] && [ ! -e "$P/run/esp/EFI/gk3boot/$V1/fastboot.img" ] && ! find "$P/run/esp" -name "*.new" | grep -q .'
-chk "gk3boot.efi 照样写好、日志说没有执行端" '[ -f "$P/run/esp/EFI/gk3boot/$V1/gk3boot.efi" ] && echo "$OUT" | grep -q "只是没有执行端"'
+echo "  O13 vendor 不带第一级 ⇒ 中止，旧条目原样；vendor 不带 gk3boot ⇒ 同步内核之前就中止"
+sc o13 "$V1"; vendor o13 "$V1" no; oldent o13 gk3boot-android-b.conf "$V0" b; B0=$(md5q "$P/sc-o13/esp/loader/entries/gk3boot-android-b.conf"); go o13
+chk "没有 gk3boot-stage1.efi ⇒ 同步内核之前就中止（RC=1、旧条目与内核副本原样）" '[ "$RC" = 1 ] && [ "$(md5q "$E/gk3boot-android-b.conf")" = "$B0" ] && echo "$OUT" | grep -q "gk3boot-stage1.efi" && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = OLDIMG ]'
+printf 'MZ not a stage1' > "$P/sc-o13/vendor/boot/gk3boot/gk3boot-stage1.efi"; go o13
+chk "gk3boot-stage1.efi 没有第一级的标记 ⇒ 同样中止" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "no gk3boot-stage1 marker" && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = OLDIMG ]'
+cp "$STAGE1" "$P/sc-o13/esp/EFI/gk3boot/gk3boot.efi"; go o13
+chk "ESP 上已有第一级 ⇒ 不需要 vendor 的那一份，照常迁移" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ]'
+vendor o13 ""; go o13
+chk "没有 boot/gk3boot ⇒ RC=1、内核没同步" '[ "$RC" = 1 ] && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = OLDIMG ]'
 
-echo "  F9 空间账算上 fastboot.img 的真实大小：可用 58000 KB（够内核 + 入口，不够再加 3000 KB 的执行端）"
-sc f9 action "$V1"; FREE_KB=58000 go f9
-chk "不带执行端 ⇒ 通过" '[ "$RC" = 0 ]'
-sc f9 action "$V1" "$FBBIG"; FREE_KB=58000 go f9
-chk "带 3000 KB 执行端 ⇒ 空间不足、RC=1" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "空间不足"'
-sc f9 off "$V1" "$FBBIG"; FREE_KB=58000 go f9
-chk "off ⇒ 不算入口、照常通过" '[ "$RC" = 0 ]'
+echo "  T 旧布局迁移时 loader.conf 一字不改（timeout 15、default 行都留着；default 行由 HAL 在迁移之后删）"
+sc t1 "$V1"; mkdir -p "$P/sc-t1/esp/EFI/Microsoft/Boot"; printf 'MZwin' > "$P/sc-t1/esp/EFI/Microsoft/Boot/bootmgfw.efi"
+LC0=$(md5q "$P/sc-t1/esp/loader/loader.conf"); go t1
+chk "RC=0、loader.conf 不变" '[ "$RC" = 0 ] && [ "$(md5q "$P/run/esp/loader/loader.conf")" = "$LC0" ]'
 
 # ── R：救援条目（v1.0 计划 OTA-10 / GUI-10 / INST-17）──────────────────────────────────
 # 期望值按旧版安装器写救援条目的规则对同一份 cmdline 算一遍（postinstall 必须与它逐字相同）
@@ -205,57 +259,104 @@ gor() { OUT=$(GK3_PI_CMDLINE="$RCL" bash "$H/harness.sh" "$SH" "$P/sc-$1" "$2" 2
 opt() { sed -n 's/^options *//p' "$E/$1"; }
 
 echo "  R1 老机器（v1.0 之前装的：只有借 slot_a 的 rescue.conf、旧标题、旧 options），OTA 到 b ⇒ 派生 rescue-b.conf"
-sc r1 off ""; resc r1 "$MID-rescue.conf" a "gaokun3 rescue (runs from RAM)" "old loglevel=4 panic=10 gk3.squash=/gaokun3/rescue.squashfs"
+sc r1 "$V1"; resc r1 "$MID-rescue.conf" a "gaokun3 rescue (runs from RAM)" "old loglevel=4 panic=10 gk3.squash=/gaokun3/rescue.squashfs"
 gor r1 1
 chk "RC=0、期望值算得出来（${RWANT}）" '[ "$RC" = 0 ] && [ -n "$RWANT" ] && ! echo "$RWANT" | grep -q androidboot'
 chk "rescue-b.conf：借 slot_b 的内核与 dtb、initramfs 不变" 'grep -q "^linux      /$MID/android/slot_b/Image$" "$E/$MID-rescue-b.conf" && grep -q "^devicetree /$MID/android/slot_b/gaokun3.dtb$" "$E/$MID-rescue-b.conf" && grep -q "^initrd     /$MID/rescue/initramfs.img$" "$E/$MID-rescue-b.conf"'
 chk "rescue-b.conf：options 按安装器的规则从新 cmdline 派生、标题 / version / sort-key 改好" '[ "$(opt "$MID-rescue-b.conf")" = "$RWANT" ] && grep -q "^title      gaokun3 rescue (slot b kernel)$" "$E/$MID-rescue-b.conf" && grep -q "^version    gaokun3-rescue-b$" "$E/$MID-rescue-b.conf" && grep -q "^sort-key   linux2$" "$E/$MID-rescue-b.conf"'
 chk "rescue.conf（借 slot_a，内核没换）原样不动" '[ "$(opt "$MID-rescue.conf")" = "old loglevel=4 panic=10 gk3.squash=/gaokun3/rescue.squashfs" ] && grep -q "(runs from RAM)" "$E/$MID-rescue.conf"'
-chk "没有留下 .new" '! find "$P/run/esp" -name "*.new" | grep -q .'
+chk "没有留下 .new" 'noleft'
 
 echo "  R2 两条都在，OTA 到 a ⇒ 只同步 rescue.conf（并把旧标题改成 slot a kernel），rescue-b.conf 不动"
-sc r2 off ""; resc r2 "$MID-rescue.conf" a "gaokun3 rescue (runs from RAM)" "old gk3.squash=/gaokun3/rescue.squashfs"
+sc r2 "$V1"; resc r2 "$MID-rescue.conf" a "gaokun3 rescue (runs from RAM)" "old gk3.squash=/gaokun3/rescue.squashfs"
 resc r2 "$MID-rescue-b.conf" b "gaokun3 rescue (slot b kernel)" "oldb gk3.squash=/gaokun3/rescue.squashfs"
 gor r2 0
 chk "RC=0、rescue.conf 的 options = 安装器规则、标题改成 slot a kernel" '[ "$RC" = 0 ] && [ "$(opt "$MID-rescue.conf")" = "$RWANT" ] && grep -q "^title      gaokun3 rescue (slot a kernel)$" "$E/$MID-rescue.conf"'
 chk "rescue-b.conf 不动、直连条目 a 照常同步" '[ "$(opt "$MID-rescue-b.conf")" = "oldb gk3.squash=/gaokun3/rescue.squashfs" ] && [ "$(opt "$MID-android-a.conf")" = "$RCL androidboot.slot_suffix=_a" ]'
 
 echo "  R3 两条都在，OTA 到 b ⇒ 同步 rescue-b.conf，不再派生第二份"
-sc r3 off ""; resc r3 "$MID-rescue.conf" a "gaokun3 rescue (slot a kernel)" "olda gk3.squash=/gaokun3/rescue.squashfs"
+sc r3 "$V1"; resc r3 "$MID-rescue.conf" a "gaokun3 rescue (slot a kernel)" "olda gk3.squash=/gaokun3/rescue.squashfs"
 resc r3 "$MID-rescue-b.conf" b "gaokun3 rescue (slot b kernel)" "oldb gk3.squash=/gaokun3/rescue.squashfs"
 gor r3 1
 chk "rescue-b.conf 同步、rescue.conf 不动、条目数不变" '[ "$RC" = 0 ] && [ "$(opt "$MID-rescue-b.conf")" = "$RWANT" ] && [ "$(opt "$MID-rescue.conf")" = "olda gk3.squash=/gaokun3/rescue.squashfs" ] && [ "$(ls "$E" | grep -c rescue)" = 2 ]'
 
 echo "  R4 不是安装器写的（手写的、没有 gk3.squash=/gaokun3/rescue.squashfs）⇒ 不碰、不派生"
-sc r4 off ""; resc r4 "$MID-rescue.conf" a "my rescue" "console=tty0 gk3.squash=/my/own.squashfs"
+sc r4 "$V1"; resc r4 "$MID-rescue.conf" a "my rescue" "console=tty0 gk3.squash=/my/own.squashfs"
 gor r4 1
 chk "RC=0、没有派生 rescue-b.conf、原条目不变" '[ "$RC" = 0 ] && [ ! -e "$E/$MID-rescue-b.conf" ] && [ "$(opt "$MID-rescue.conf")" = "console=tty0 gk3.squash=/my/own.squashfs" ]'
 gor r4 0
 chk "OTA 到 a 也不碰它" '[ "$RC" = 0 ] && [ "$(opt "$MID-rescue.conf")" = "console=tty0 gk3.squash=/my/own.squashfs" ]'
 
-# ── T：loader.conf 的 timeout：只把旧安装器写的 15 改成 5，别的一概不动 ────────────────────
-win() { mkdir -p "$P/sc-$1/esp/EFI/Microsoft/Boot"; printf 'MZwin' > "$P/sc-$1/esp/EFI/Microsoft/Boot/bootmgfw.efi"; }
-LCF=$P/run/esp/loader/loader.conf
-echo "  T1 双系统、loader.conf 是安装器写的 timeout 15 ⇒ 改成 5，其余行原样"
-sc t1 off ""; win t1; go t1
-chk "RC=0、timeout 5、console-mode / editor / default 原样、没有 .new" '[ "$RC" = 0 ] && [ "$(cat "$LCF")" = "$(printf "timeout 5\nconsole-mode keep\neditor no\ndefault *-android-a.conf")" ] && [ ! -e "$LCF.new" ] && echo "$OUT" | grep -q "从安装器原来写的 15 改成 5"'
-echo "  T2 双系统、用户改过（timeout 10）⇒ 不动"
-sc t2 off ""; win t2; sed -i.bak 's/^timeout 15$/timeout 10/' "$P/sc-t2/esp/loader/loader.conf"; rm -f "$P/sc-t2/esp/loader/loader.conf.bak"; go t2
-chk "RC=0、还是 timeout 10" '[ "$RC" = 0 ] && grep -qx "timeout 10" "$LCF" && ! grep -q "timeout 5" "$LCF"'
-echo "  T3 纯 Android（没有 bootmgfw.efi）、timeout 15 ⇒ 同样改成 5"
-sc t3 off ""; go t3
-chk "RC=0、timeout 5、其余行原样" '[ "$RC" = 0 ] && [ "$(cat "$LCF")" = "$(printf "timeout 5\nconsole-mode keep\neditor no\ndefault *-android-a.conf")" ] && [ ! -e "$LCF.new" ] && echo "$OUT" | grep -q "从安装器原来写的 15 改成 5"'
-echo "  T4 双系统、已是 timeout 5（1.0 安装器装的）⇒ 不动、不写"
-sc t4 off ""; win t4; sed -i.bak 's/^timeout 15$/timeout 5/' "$P/sc-t4/esp/loader/loader.conf"; rm -f "$P/sc-t4/esp/loader/loader.conf.bak"; go t4
-chk "RC=0、timeout 5、日志里没说改" '[ "$RC" = 0 ] && grep -qx "timeout 5" "$LCF" && ! echo "$OUT" | grep -q "改成 5"'
-echo "  T5 双系统、timeout 15 后面多了空格（不是安装器写的原样）⇒ 不动"
-sc t5 off ""; win t5; sed -i.bak 's/^timeout 15$/timeout 15 /' "$P/sc-t5/esp/loader/loader.conf"; rm -f "$P/sc-t5/esp/loader/loader.conf.bak"; go t5
-chk "RC=0、原样" '[ "$RC" = 0 ] && grep -qx "timeout 15 " "$LCF"'
-
 echo "  R5 没装救援系统 ⇒ 什么都不多出来"
-sc r5 off ""; gor r5 1
+sc r5 "$V1"; gor r5 1
 chk "RC=0、没有任何 rescue 条目" '[ "$RC" = 0 ] && ! ls "$E" | grep -q rescue'
 done
 
+# ── X：postinstall → 第一级 → HAL（规格12.2 的交叉）──
+D=$TO/boot_control/driver; GM=$TO/boot_control/gk3-misc
+if [ -x "$D" ] && [ -x "$GM" ] && [ -n "${SH:-}" ]; then
+    SH=$(for s in ${GK3_PI_SHELLS:-mksh dash ksh}; do command -v "$s" >/dev/null && { echo "$s"; break; }; done)
+    echo "════════ 交叉：postinstall（$SH）→ 第一级采纳登记（gk3_s1_decide）→ HAL 开机完成（$D）"
+    T=$P/x; HE=$T/esp
+    hal() {   # hal <s1> <dir> <trial> <槽>：把 ESP 交给 HAL（ESP 挂载点与 misc 是 boot_control 测试换好的路径）
+        B=$TO/boot_control/t; rm -rf "$B"; mkdir -p "$B/efivars"; cp -R "$HE" "$B/esp"; cp "$T/misc.img" "$B/misc.img"
+        { [ -n "$1" ] && echo "ro.boot.gk3boot.s1=$1"; [ -n "$2" ] && echo "ro.boot.gk3boot.dir=$2"; [ "$3" = 1 ] && echo "ro.boot.gk3boot.trial=1"
+          echo "ro.boot.slot_suffix=_$4"; } > "$B/props"
+        OUT=$(GK3T_PROPS="$B/props" "$D" run 2>"$T/hal.log")
+        rm -rf "$HE"; cp -R "$B/esp" "$HE"; cp "$B/misc.img" "$T/misc.img"
+    }
+    hp() { echo "$OUT" | sed -n "s/^bootentry\.$1=//p"; }
+    tree() { (cd "$HE" && find . -type f | LC_ALL=C sort | tr '\n' ' '); }
+    s2() { "$GM" dump "$T/misc.img" | sed -n 's/^ *s2: //p'; }
+    pi() { rm -rf "$P/sc-x"; mkdir -p "$P/sc-x"; cp -R "$HE" "$P/sc-x/esp"; vendor x "$V1"
+           OUT=$(bash "$H/harness.sh" "$SH" "$P/sc-x" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p'); rm -rf "$HE"; cp -R "$P/run/esp" "$HE"; }
+
+    echo "  X1 新布局：安装器装的 Vi（gk3-misc init --s2ver Vi）→ OTA 带 $V1 → 第一级试启动 → 开机完成"
+    rm -rf "$T"; mkdir -p "$T"; scn xn "" 0.3.9; cp -R "$P/sc-xn/esp" "$HE"
+    head -c 65536 /dev/zero > "$T/misc.img"; "$GM" init "$T/misc.img" --slot a --s2ver 0.3.9 > "$T/init.log"
+    pi
+    chk "postinstall RC=0、写了 $V1 与登记文件" '[ "$RC" = 0 ] && [ -f "$HE/EFI/gk3boot/trial" ] && [ -f "$HE/EFI/gk3boot/$V1/gk3boot.efi" ]'
+    S1OUT=$("$D" s1 "$T/misc.img" "$HE")
+    chk "第一级采纳登记、试启动 $V1（left 3→2，cur_ver 仍是 0.3.9）" '[ "$S1OUT" = "load=$V1 trial=1 why=" ] && s2 | grep -q "cur_ver=\"0.3.9\" trial_state=pending trial_ver=\"$V1\" trial_left=2 trial_slot=_b"'
+    hal 0.4.0 "$V1" 1 b
+    chk "HAL 提交：cur_ver=$V1、没有进行中的试启动" 's2 | grep -q "cur_ver=\"$V1\" trial_state=none trial_ver=\"\""'
+    chk "ESP 逐项：第一级、current、$V1 的两个文件、gk3-android.conf、BOOTAA64.EFI；没有登记文件与 0.3.9" '[ "$(tree)" = "./EFI/BOOT/BOOTAA64.EFI ./EFI/gk3boot/$V1/fastboot.img ./EFI/gk3boot/$V1/gk3boot.efi ./EFI/gk3boot/current ./EFI/gk3boot/gk3boot.efi ./loader/entries/gk3-android.conf " ] && [ "$(cat "$HE/EFI/gk3boot/current")" = "$V1" ] && same "$STAGE1" "$HE/EFI/gk3boot/gk3boot.efi"'
+    chk "error 空" '[ -z "$(hp error)" ]'
+    S1OUT=$("$D" s1 "$T/misc.img" "$HE"); hal 0.4.0 "$V1" 0 b
+    chk "下一次开机：第一级按记录加载 $V1，HAL 只读挂、零写入" '[ "$S1OUT" = "load=$V1 trial=0 why=" ] && echo "$OUT" | grep -qx "mounts: ro=1 rw=0"'
+
+    echo "  X2 旧布局迁移：0.3.0（gk3-misc init，没有版本块）→ OTA 带 $V1 → 第一级试启动 → 开机完成 → 迁移清理"
+    rm -rf "$T"; mkdir -p "$T"; sc xo ""; oldent xo gk3boot-android-a.conf "$V0" a; cp -R "$P/sc-xo/esp" "$HE"
+    head -c 65536 /dev/zero > "$T/misc.img"; "$GM" init "$T/misc.img" --slot a > "$T/init.log"
+    LCW=$(grep -v '^default ' "$HE/loader/loader.conf")
+    pi
+    chk "postinstall RC=0：current=$V0、旧条目改指第一级、第一级与 gk3-android.conf 写好" '[ "$RC" = 0 ] && [ "$(cat "$HE/EFI/gk3boot/current")" = "$V0" ] && grep -qx "efi        /EFI/gk3boot/gk3boot.efi" "$HE/loader/entries/gk3boot-android-b.conf" && [ -f "$HE/EFI/gk3boot/gk3boot.efi" ]'
+    S1OUT=$("$D" s1 "$T/misc.img" "$HE")
+    chk "第一级：记录没有当前版本（no_cur），采纳登记后试启动 $V1" '[ "$S1OUT" = "load=$V1 trial=1 why=no_cur" ]'
+    hal 0.4.0 "$V1" 1 b
+    chk "HAL 提交 $V1" 's2 | grep -q "cur_ver=\"$V1\" trial_state=none"'
+    chk "ESP 逐项：只剩 loader.conf（少了 default 行）、gk3-android.conf、第一级、current=$V1、$V1/；内核副本、旧条目、直连条目与 0.3.0 都没了" '[ "$(tree)" = "./EFI/gk3boot/$V1/fastboot.img ./EFI/gk3boot/$V1/gk3boot.efi ./EFI/gk3boot/current ./EFI/gk3boot/gk3boot.efi ./loader/entries/gk3-android.conf ./loader/loader.conf " ] && [ "$(cat "$HE/EFI/gk3boot/current")" = "$V1" ] && [ "$(cat "$HE/loader/loader.conf")" = "$LCW" ] && [ ! -e "$HE/$MID" ]'
+    chk "error 空" '[ -z "$(hp error)" ]'
+    hal 0.4.0 "$V1" 0 b
+    chk "再开一次：只读挂、零写入" 'echo "$OUT" | grep -qx "mounts: ro=1 rw=0"'
+
+    echo "  X3 旧布局迁移、$V1 加载后返回 ⇒ 第一级标失败、按指针加载 0.3.0（不经第一级的键）⇒ HAL 只删登记文件"
+    rm -rf "$T"; mkdir -p "$T"; sc xf ""; oldent xf gk3boot-android-b.conf "$V0" b; cp -R "$P/sc-xf/esp" "$HE"
+    head -c 65536 /dev/zero > "$T/misc.img"; "$GM" init "$T/misc.img" --slot a > "$T/init.log"
+    pi
+    S1OUT=$("$D" s1 "$T/misc.img" "$HE" 3)
+    chk "第一级：$V1 返回（aux 3）后按指针加载 $V0" '[ "$S1OUT" = "load=$V0 trial=0 why=trial_returned,no_cur,pointer" ] && s2 | grep -q "trial_state=failed trial_ver=\"$V1\""'
+    "$GM" dump "$T/misc.img" > "$T/dump.before"
+    hal "" "" 0 b
+    "$GM" dump "$T/misc.img" > "$T/dump.after"
+    chk "记录里的 FAILED 保留、没有当前版本（0.3.0 不传 s1，HAL 不提交、不接管）" 'grep -q "trial_state=failed trial_ver=\"$V1\"" "$T/dump.after" && grep -q "cur_ver=\"\"" "$T/dump.after"'
+    chk "登记文件删除；$V1 与 $V0 目录、current=$V0、旧条目、直连条目都还在（不回收、不清理）" '[ ! -e "$HE/EFI/gk3boot/trial" ] && [ -d "$HE/EFI/gk3boot/$V1" ] && [ -d "$HE/EFI/gk3boot/$V0" ] && [ "$(cat "$HE/EFI/gk3boot/current")" = "$V0" ] && [ -f "$HE/loader/entries/gk3boot-android-b.conf" ] && [ -f "$HE/loader/entries/$MID-android-a.conf" ]'
+    S1OUT=$("$D" s1 "$T/misc.img" "$HE")
+    chk "下一次开机：第一级仍按指针加载 $V0，不再试 $V1" '[ "$S1OUT" = "load=$V0 trial=0 why=no_cur,pointer" ]'
+    rm "$HE/EFI/gk3boot/current"; S1OUT=$("$D" s1 "$T/misc.img" "$HE")
+    chk "指针文件也没了：目录扫描跳过失败的 $V1，选 $V0" '[ "$S1OUT" = "load=$V0 trial=0 why=no_cur,scan" ]'
+else
+    echo "════════ 交叉：跳过（先运行 tests/boot_control/run.sh 编出 HAL 的主机测试程序与 gk3-misc）"
+fi
 echo "══ postinstall：通过 ${PASS}，失败 ${FAIL}"
 [ "$FAIL" = 0 ]

@@ -11,12 +11,17 @@
 //   driver shutdown                                       ShutdownMain()（sys.powerctl 来自 GK3T_PROPS）
 //   driver bcab <file> <a|b> <successful 0|1>             在 misc 里写安装器初始化的 bootloader_control（该槽 15/6），可标成功
 //   driver bcb <file> <command>                           在 misc 开头写 BCB 的 command
+//   driver s1 <file> <ESP 目录> [<aux>]                   模拟第一级：用 libgk3core 的 gk3_s1_decide 按记录与 ESP 上的登记文件
+//                                                         决定加载哪个版本、写回记录；给了 aux 时首选的试启动版本"加载后返回"
+//                                                         （按 aux 标失败），换下一个候选，再没有就按指针文件、目录扫描。
+//                                                         打印 load=<版本|-> trial=<0|1> why=<gk3.s1why>
 // 假 efivarfs（EfiVars.h 的 kEfiVarsDir 被 run.sh 换成测试目录）：
 //   driver efv-set <name> <attr hex> <utf8>…              直接造文件：属性 + 各串的 UTF-16LE + 00 00（多个串 = 列表）
 //   driver efv-set-u64 <name> <hex>                       造 LoaderFeatures 那样的 8 字节小端 u64（属性 0x06）
 //   driver efv-hex <name>                                 文件内容的十六进制
 //   driver efv-write|efv-delete|efv-read|efv-list|efv-u64|efv-mounted [name] [value]
 //                                                         经 EfiVars 读写，最后一行打印 ioctl 桩的调用次数
+#include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,6 +153,87 @@ static void Save(const char* path, const uint8_t* m) {
     FILE* f = fopen(path, "wb"); fwrite(m, 1, 65536, f); fclose(f);
 }
 
+// 第一级的 dir_ok：EFI/gk3boot/<ver>/gk3boot.efi 存在且非空
+static bool DirOk(void* ctx, const char* ver) {
+    std::string p = std::string(static_cast<const char*>(ctx)) + "/EFI/gk3boot/" + ver + "/gk3boot.efi";
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
+}
+
+static int S1(const char* misc, const char* esp, uint32_t fail_aux) {
+    static uint8_t m[65536];
+    uint8_t* rec = m + GK3_MISC_GK3_OFF;
+    Load(misc, m);
+    const gk3_err v = gk3_rec_validate(rec);
+    bool rec_ok = v == GK3_OK;
+    const bool rec_wr = v != GK3_EVERSION;
+    gk3_s2req req;
+    bool have_req = false;
+    if (FILE* f = fopen((std::string(esp) + "/EFI/gk3boot/trial").c_str(), "rb")) {
+        uint8_t buf[GK3_S2REQ_MAX + 1];
+        size_t n = fread(buf, 1, sizeof buf, f);
+        fclose(f);
+        have_req = gk3_s2req_parse(buf, n, &req) == GK3_OK;
+    }
+    gk3_s1plan plan;
+    gk3_s1_decide(rec, rec_ok, rec_wr, have_req ? &req : nullptr, DirOk, (void*)esp, &plan);
+    if (plan.rec_write) {
+        gk3_rec_seal(rec);
+        Save(misc, m);
+        rec_ok = true;
+    }
+    uint16_t why = plan.why;
+    unsigned first = 0;
+    if (fail_aux && plan.n && plan.c[0].kind == GK3_S1C_TRIAL) {
+        if (gk3_s1_trial_failed(rec, fail_aux)) {
+            gk3_rec_seal(rec);
+            Save(misc, m);
+        }
+        why |= fail_aux == GK3_S2F_LOAD ? GK3_S1W_TRIAL_LOAD : GK3_S1W_TRIAL_RETURNED;
+        first = 1;
+    }
+    std::string load;
+    bool trial = false;
+    if (first < plan.n) {
+        load = plan.c[first].ver;
+        trial = plan.c[first].kind == GK3_S1C_TRIAL;
+    }
+    if (load.empty()) {
+        char cur[70] = "";
+        if (FILE* f = fopen((std::string(esp) + "/EFI/gk3boot/current").c_str(), "rb")) {
+            size_t n = fread(cur, 1, 64, f);
+            fclose(f);
+            cur[n] = 0;
+            if (char* nl = strchr(cur, '\n')) *nl = 0;
+        }
+        if (gk3_s2_ver_ok(cur) && DirOk((void*)esp, cur)) {
+            load = cur;
+            why |= GK3_S1W_POINTER;
+        }
+    }
+    if (load.empty()) {
+        std::string best;
+        std::string dir = std::string(esp) + "/EFI/gk3boot";
+        if (DIR* d = opendir(dir.c_str())) {
+            while (struct dirent* de = readdir(d)) {
+                const char* n = de->d_name;
+                if (!gk3_s2_ver_ok(n) || !DirOk((void*)esp, n) || gk3_s1_scan_skip(rec, rec_ok, have_req ? &req : nullptr, n))
+                    continue;
+                if (best.empty() || gk3_s2_ver_cmp(n, best.c_str()) > 0) best = n;
+            }
+            closedir(d);
+        }
+        if (!best.empty()) {
+            load = best;
+            why |= GK3_S1W_SCAN;
+        }
+    }
+    char w[200] = "";
+    gk3_s1why_format(why, w, sizeof w);
+    printf("load=%s trial=%d why=%s\n", load.empty() ? "-" : load.c_str(), trial ? 1 : 0, w);
+    return 0;
+}
+
 static void SetVer(char out[64], const char* v) {
     memset(out, 0, 64);
     strncpy(out, v, 63);
@@ -245,6 +331,7 @@ int main(int argc, char** argv) {
         Save(argv[2], m);
         return 0;
     }
+    if (argc >= 4 && !strcmp(argv[1], "s1")) return S1(argv[2], argv[3], argc > 4 ? (uint32_t)atoi(argv[4]) : 0);
     if (argc >= 2 && !strcmp(argv[1], "bli")) {
         gaokun3::StartBli();
         for (int i = 0; i < 500 && android::base::GetProperty("vendor.gaokun3.bootentry.bli", "").empty(); i++)
