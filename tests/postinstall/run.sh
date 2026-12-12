@@ -98,7 +98,8 @@ synced() {
 }
 # gk3-android.conf 的判定用例（与 tests/boot_control/run.sh 的 M3b 共用）
 . "$H/../boot_control/android-entry-cases.sh"
-mkdir -p "$P/entry-cases"; mapfile -t CASES < <(entry_cases "$P/entry-cases")
+mkdir -p "$P/entry-cases"; CASES=()   # 不用 mapfile：bash 3.2（macOS 自带的 /bin/bash）没有它
+while IFS= read -r c; do CASES+=("$c"); done < <(entry_cases "$P/entry-cases")
 [ "${#CASES[@]}" -ge 30 ] || { echo "O6b 的用例表没有生成（${#CASES[@]} 项）"; exit 1; }
 
 for SH in ${GK3_PI_SHELLS:-mksh dash ksh}; do

@@ -367,7 +367,8 @@ chk "0.3.0 保留、V1 在" '[ "$(gls)" = "0.3.0 V1 current gk3boot.efi " ]'
 # M3b：gk3-android.conf 的各种写法（用例表与 postinstall 的 O6b 共用）。能经第一级启动的照常清理；不能的（空的、写到一半
 # 断电留下的、被改过的）不清理、error 记 entry-unusable，旧条目照旧能启动 Android
 . "$H/android-entry-cases.sh"
-mkdir -p "$B/entry-cases"; mapfile -t CASES < <(entry_cases "$B/entry-cases")
+mkdir -p "$B/entry-cases"; CASES=()   # 与 postinstall 的测试相同，不用 mapfile
+while IFS= read -r c; do CASES+=("$c"); done < <(entry_cases "$B/entry-cases")
 [ "${#CASES[@]}" -ge 30 ] || bad "M3b 的用例表没有生成（${#CASES[@]} 项）"
 for c in "${CASES[@]}"; do
     read -r name want what <<< "$c"
