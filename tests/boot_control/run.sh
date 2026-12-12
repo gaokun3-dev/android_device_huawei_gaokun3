@@ -10,7 +10,9 @@
 # 做法：把 Gk3Boot.cpp 原样编成主机程序 —— 只把三个设备路径（/vendor/boot/gk3boot/、
 # /dev/block/by-name/misc、ESP 挂载点 /mnt/gaokun3_esp）用 sed 换成测试目录；libbase 用 stub/ 里的
 # 最小桩（属性是一张表，WaitForProperty 轮询它）；EspSlot 换成 espstub.cpp（不真挂载、只数挂了几次只读 /
-# 读写）；bionic 有、macOS 没有的 O_DIRECT / TEMP_FAILURE_RETRY 由 shim.h 补。ASan + UBSan。
+# 读写）；主机 libc 可能没有的 O_DIRECT / TEMP_FAILURE_RETRY 由 shim.h 补。ASan + UBSan。HAL 用到 <linux/fs.h>，只能在 Linux 上编。
+# 假 efivarfs 是一个目录（EfiVars.h 的 kEfiVarsDir 换成 $T/efivars），文件按"4 字节属性 + 数据"存放；shim.h 把
+# FS_IOC_GETFLAGS / SETFLAGS 换成记录调用次数的桩，用文件的写权限位表示 immutable（V 组）。
 # 场景（S1–S14）覆盖：零写入（只读挂）、首次部署、bless、清 streak 与事件、升级轮换成 gk3prev、
 # 未祝福的旧版不升格、模式切换、.staged 激活、OTA 回滚丢弃 .staged、off 撤除、实验条目与 log/ 不回收、
 # 非法模式、缺直连条目、vendor 没带入口、观察模式的 cmdline fallback、ESP 挂不上。
@@ -41,12 +43,16 @@ sed -e "s#\"/vendor/boot/gk3boot/#\"$T/vendor/boot/gk3boot/#g" -e "s#\"/dev/bloc
 sed -e "s#\"/mnt/gaokun3_esp\"#\"$T/esp\"#" "$BC/EspSlot.h" > "$B/src/EspSlot.h"
 grep -q "$T/esp" "$B/src/EspSlot.h" || { echo "EspSlot.h 的 kEspRoot 替换没生效"; exit 1; }
 cp "$BC/Gk3Boot.h" "$B/src/"
+sed -e "s#\"/sys/firmware/efi/efivars\"#\"$T/efivars\"#" "$BC/EfiVars.h" > "$B/src/EfiVars.h"
+grep -q "$T/efivars" "$B/src/EfiVars.h" || { echo "EfiVars.h 的 kEfiVarsDir 替换没生效"; exit 1; }
+cp "$BC/EfiVars.cpp" "$B/src/"
 for f in "$G"/core/src/*.c; do
     clang -std=gnu17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -I"$G/core/include" -c "$f" -o "$B/$(basename "$f" .c).o"
 done
 CXXF=(-std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined
       -include "$H/shim.h" -I"$H/stub" -I"$B/src" -I"$G/core/include")
 clang++ "${CXXF[@]}" -c "$B/src/Gk3Boot.cpp" -o "$B/Gk3Boot.o"
+clang++ "${CXXF[@]}" -c "$B/src/EfiVars.cpp" -o "$B/EfiVars.o"
 clang++ "${CXXF[@]}" -c "$H/espstub.cpp" -o "$B/espstub.o"
 clang++ "${CXXF[@]}" -c "$H/driver.cpp" -o "$B/driver.o"
 clang++ -fsanitize=address,undefined "$B"/*.o -o "$D"
@@ -333,6 +339,57 @@ fresh V1; "$D" mkmisc "$T/misc.img" 0 to_windows default_set intent_dropped defa
 chk "notify = intent_dropped,default_reset" '[ "$(p notify)" = "intent_dropped,default_reset" ]'
 "$D" dump "$T/misc.img" > "$T/dump"
 chk "四条全部置已通知" '! grep -q "notified=0" "$T/dump"'
+
+# ── V：EfiVars（efivarfs 上的变量读写）：假 efivarfs 是 $T/efivars 目录，immutable 用文件的写权限位表示（shim.h）──
+EV=$T/efivars
+efv() { OUT=$("$D" "$@" 2>>"$T/log"); }
+evp() { echo "$OUT" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -1; }
+evmode() { stat -c %a "$EV/$1-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"; }
+U16_ANDROID=67006b0033002d0061006e00640072006f0069006400   # "gk3-android" 的 UTF-16LE
+
+echo "═ V1 新建变量：属性 07 00 00 00 + UTF-16LE + 00 00，一次写入；写完读回、置回 immutable"
+rm -rf "$T"; mkdir -p "$EV"
+efv efv-write LoaderEntryOneShot gk3-android
+chk "ok=1、文件字节 = 07000000 + gk3-android 的 UTF-16LE + 0000" '[ "$(evp ok)" = 1 ] && [ "$("$D" efv-hex LoaderEntryOneShot)" = "07000000${U16_ANDROID}0000" ]'
+chk "写完置回 immutable（0444）、SETFLAGS 调过" '[ "$(evmode LoaderEntryOneShot)" = 444 ] && [ "$(echo "$OUT" | sed -n "s/^ioctl get=[0-9]* set=//p")" -ge 1 ]'
+
+echo "═ V2 改写已有的 immutable 变量：先清 immutable 再写，之后照样 immutable"
+efv efv-write LoaderEntryOneShot auto-windows
+chk "ok=1、读出来是新值、仍是 0444" '[ "$(evp ok)" = 1 ] && [ "$("$D" efv-read LoaderEntryOneShot | sed -n "s/^ok=1 value=//p")" = auto-windows ] && [ "$(evmode LoaderEntryOneShot)" = 444 ]'
+chk "GETFLAGS ≥ 2 次、SETFLAGS ≥ 2 次（清、设回）" '[ "$(echo "$OUT" | sed -n "s/^ioctl get=\([0-9]*\) .*/\1/p")" -ge 2 ] && [ "$(echo "$OUT" | sed -n "s/^ioctl get=[0-9]* set=//p")" -ge 2 ]'
+
+echo "═ V3 删除 immutable 变量：清 immutable 后 unlink，确认已不存在；不存在的变量算删除成功"
+efv efv-delete LoaderEntryOneShot
+chk "ok=1、文件没了、SETFLAGS 调过" '[ "$(evp ok)" = 1 ] && [ "$("$D" efv-hex LoaderEntryOneShot)" = absent ] && [ "$(echo "$OUT" | sed -n "s/^ioctl get=[0-9]* set=//p")" -ge 1 ]'
+efv efv-delete LoaderEntryOneShot
+chk "再删一次：ok=1、没有调 ioctl" '[ "$(evp ok)" = 1 ] && [ "$(echo "$OUT" | sed -n "s/^ioctl //p")" = "get=0 set=0" ]'
+
+echo "═ V4 读：外层写的易失变量（属性 06）、LoaderEntries 列表、LoaderFeatures、非 ASCII 的 ID"
+"$D" efv-set LoaderEntrySelected 6 gk3-android
+"$D" efv-set LoaderEntries 6 gk3-android windows-boot-manager "Linux 系统" auto-reboot-to-firmware-setup
+"$D" efv-set-u64 LoaderFeatures 7fff
+efv efv-read LoaderEntrySelected
+chk "LoaderEntrySelected = gk3-android" '[ "$(evp ok)" = 1 ] && [ "$(echo "$OUT" | sed -n "s/^ok=1 value=//p")" = gk3-android ]'
+efv efv-list LoaderEntries
+chk "LoaderEntries 四项、按原顺序、UTF-8 解码正确" '[ "$(echo "$OUT" | sed -n "s/^ok=1 n=//p")" = 4 ] && [ "$(echo "$OUT" | sed -n "s/^item=//p" | tr "\n" "|")" = "gk3-android|windows-boot-manager|Linux 系统|auto-reboot-to-firmware-setup|" ]'
+efv efv-u64 LoaderFeatures
+chk "LoaderFeatures = 0x7fff" '[ "$(echo "$OUT" | sed -n "s/^ok=1 value=//p")" = 0x7fff ]'
+efv efv-read LoaderEntryDefault
+chk "不存在的变量 ⇒ ok=0" '[ "$(evp ok)" = 0 ]'
+: > "$EV/LoaderEntryDefault-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"; efv efv-read LoaderEntryDefault
+chk "空文件（尚未提交的变量）⇒ ok=0" '[ "$(evp ok)" = 0 ]'
+printf '\006\000\000\000a\000b' > "$EV/LoaderEntryDefault-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"; efv efv-read LoaderEntryDefault
+chk "数据为奇数长度 ⇒ ok=0" '[ "$(evp ok)" = 0 ]'
+
+echo "═ V5 写失败：目录不可写（新建失败）⇒ ok=0；efivarfs 没挂上 ⇒ Mounted()=0"
+rm -rf "$EV"; mkdir -p "$EV"; chmod 0555 "$EV"
+efv efv-write LoaderConfigTimeoutOneShot menu-force
+chk "ok=0、没有留下文件" '[ "$(evp ok)" = 0 ] && [ "$("$D" efv-hex LoaderConfigTimeoutOneShot)" = absent ]'
+chmod 0755 "$EV"
+efv efv-mounted
+chk "假 efivarfs ⇒ mounted=1" '[ "$(evp mounted)" = 1 ]'
+OUT=$(GK3T_NO_EFIVARFS=1 "$D" efv-mounted 2>>"$T/log")
+chk "GK3T_NO_EFIVARFS ⇒ mounted=0" '[ "$(evp mounted)" = 0 ]'
 
 echo "═ ASan/UBSan 报告"
 chk "日志里没有 sanitizer 报错" '! grep -q "ERROR: AddressSanitizer\|runtime error" "$T/log"'
