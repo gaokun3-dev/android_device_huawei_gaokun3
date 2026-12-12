@@ -379,7 +379,7 @@ for c in "${CASES[@]}"; do
     else
         echo "═ M3b gk3-android.conf：${what}（$name）⇒ 不能经第一级启动，不清理、error 记 entry-unusable"
         boot $S1 V1 1 b
-        chk "error 含 entry-unusable、提交照做（cur=V1）" 'echo "$(p error)" | grep -q entry-unusable && [ "$(s2f cur)" = V1 ]'
+        chk "error 含 entry-unusable、日志说明原因、提交照做（cur=V1）" 'echo "$(p error)" | grep -q entry-unusable && grep -q "gk3-android.conf would not boot Android through the first stage" "$T/log" && [ "$(s2f cur)" = V1 ]'
         chk "loader.conf、旧条目、直连条目、ESP 副本都没动" 'cmp -s "$T/lc.old" "$T/esp/loader/loader.conf" && [ -f "$TE/gk3boot-android-a.conf" ] && [ -f "$TE/$MID-android-b.conf" ] && [ -d "$T/esp/$MID/android" ]'
     fi
 done

@@ -383,6 +383,10 @@ bool BlsKeyValue(const std::string& line, std::string* key, std::string* value) 
 //   - 至少有一个efi行，且每个efi行都指向/EFI/gk3boot/gk3boot.efi（反斜杠按斜杠算、不分大小写）：同一个键出现多次时，
 //     systemd-boot用最后一个，Visor用第一个；
 //   - 没有linux、uki行：systemd-boot见到linux行就改按它加载，Visor有linux行时只用它，uki行算作efi行；
+//   - 没有devicetree、initrd行：两个外层启动条目之前都先装入devicetree行所指的DTB（Secure Boot关闭时，本机须关闭），装不上
+//     （文件不存在、读不出或外层认为它不可用）就不启动这个条目；Visor还按initrd行在LINUX_EFI_INITRD_MEDIA上装LoadFile2，
+//     所指文件读得到（不为空）时，第二级因这条路径上已有LoadFile2而不交接（systemd-boot对efi条目不读initrd）。DTB与initrd
+//     都由第二级提供，这两行在本条目上没有用处；
 //   - architecture行都是aa64（不分大小写），否则两个外层都丢弃这个条目；
 //   - 文件里没有NUL，去掉行尾的CR之后行内没有CR，也没有整行加了双引号的行：外层读到NUL就停下；systemd-boot把CR当作换行，
 //     Visor丢掉CR之后的部分；Visor去掉整行两端的双引号之后照常读这一行，systemd-boot不读。没有这三种情形时，两个外层读到的
@@ -406,7 +410,7 @@ bool AndroidEntryUsable() {
             std::replace(value.begin(), value.end(), '\\', '/');
             if (strcasecmp(value.c_str(), "/EFI/gk3boot/gk3boot.efi") != 0) return false;
             efi++;
-        } else if (key == "linux" || key == "uki" ||
+        } else if (key == "linux" || key == "uki" || key == "devicetree" || key == "initrd" ||
                    (key == "architecture" && strcasecmp(value.c_str(), "aa64") != 0)) {
             return false;
         }
@@ -757,7 +761,7 @@ EspResult OnePass(Pass* p, const BootInfo& bi, const gk3_s2rec& b) {
     } else if (!AndroidEntryUsable()) {
         if (!p->dry)
             LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry
-                       << " would not boot the first stage /EFI/gk3boot/gk3boot.efi; not cleaning up";
+                       << " would not boot Android through the first stage /EFI/gk3boot/gk3boot.efi; not cleaning up";
         r.error = "entry-unusable";
     } else if (!MigrationCleanup(p, &doomed)) {
         r.error = "cleaning up the old boot entries failed";

@@ -247,7 +247,7 @@ for c in "${CASES[@]}"; do
     if [ "$want" = 1 ]; then
         chk "${what}（$name）⇒ RC=0、原样、没有 WARNING；其余 7 次改名之前都已 sync" '[ "$RC" = 0 ] && cmp -s "$P/entry-cases/$name.conf" "$E/gk3-android.conf" && ! echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf" && [ "$(synced)" = 7 ]'
     else
-        chk "${what}（$name）⇒ RC=0、换成 71 字节的正文、日志有 WARNING；连同它 8 次改名之前都已 sync" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf would not boot the first stage" && [ "$(synced)" = 8 ]'
+        chk "${what}（$name）⇒ RC=0、换成 71 字节的正文、日志有 WARNING；连同它 8 次改名之前都已 sync" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf would not boot Android through the first stage" && [ "$(synced)" = 8 ]'
     fi
 done
 

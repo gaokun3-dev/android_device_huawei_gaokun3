@@ -403,7 +403,7 @@ efi        /EFI/gk3boot/gk3boot.efi
 # 条目能经第一级启动Android（判定同HAL的AndroidEntryUsable，各条的理由见那里；HAL据此才做迁移清理）：文件里没有NUL；
 # 以LF分行、去掉行尾的一个CR之后行内没有CR；各行去掉首尾的空格与Tab，空行、#开头的行与没有值的行不算，其余的不得整行
 # 加双引号，键是第一个空格或Tab之前的部分。要有title行、至少一个efi行，每个efi行都指向/EFI/gk3boot/gk3boot.efi
-# （反斜杠按斜杠算、不分大小写），没有linux、uki行，architecture行都是aa64（不分大小写）。
+# （反斜杠按斜杠算、不分大小写），没有linux、uki、devicetree、initrd行，architecture行都是aa64（不分大小写）。
 android_entry_ok() {   # $1=条目文件
     LC_ALL=C od -An -c "$1" | grep -qF '\0' && return 1
     LC_ALL=C awk '{ sub(/\r$/, "") }
@@ -414,7 +414,8 @@ android_entry_ok() {   # $1=条目文件
         { k = $0; sub(/[ \t].*/, "", k); v = $0; sub(/^[^ \t]*[ \t]+/, "", v) }
         k == "title" { t = 1 }
         k == "efi" { gsub(/\\/, "/", v); if (tolower(v) != "/efi/gk3boot/gk3boot.efi") bad = 1; n++ }
-        k == "linux" || k == "uki" || (k == "architecture" && tolower(v) != "aa64") { bad = 1 }
+        k == "linux" || k == "uki" || k == "devicetree" || k == "initrd" { bad = 1 }
+        k == "architecture" && tolower(v) != "aa64" { bad = 1 }
         END { exit !(t && n && !bad) }' "$1"
 }
 old_stage1() {
@@ -428,7 +429,7 @@ old_stage1() {
     else
         # 已有但不能经第一级启动（空的、写到一半断电留下的、被改过的）：重写。留着它，HAL就一直不做迁移清理
         [ -f "$ENTDIR/gk3-android.conf" ] &&
-            log "WARNING: loader/entries/gk3-android.conf would not boot the first stage; rewriting it"
+            log "WARNING: loader/entries/gk3-android.conf would not boot Android through the first stage; rewriting it"
         put_text "$ENTDIR/gk3-android.conf" "$ANDROID_ENTRY" || fail "writing loader/entries/gk3-android.conf failed"
         log "wrote loader/entries/gk3-android.conf"
     fi
