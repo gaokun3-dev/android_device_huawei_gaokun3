@@ -42,6 +42,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -851,6 +852,19 @@ bool ReadMiscHead(uint8_t* out, size_t len, std::string* err) {
         return false;
     }
     return true;
+}
+
+android::base::unique_fd LockMiscForOneShot() {
+    android::base::unique_fd fd(TEMP_FAILURE_RETRY(open(kMiscDev, O_RDONLY | O_CLOEXEC)));
+    if (fd < 0) {
+        PLOG(WARNING) << "bli: open " << kMiscDev << " for the LoaderEntryOneShot lock";
+        return {};
+    }
+    if (TEMP_FAILURE_RETRY(flock(fd.get(), LOCK_EX)) != 0) {
+        PLOG(WARNING) << "bli: flock " << kMiscDev << " for the LoaderEntryOneShot lock";
+        return {};
+    }
+    return fd;
 }
 
 void StartBootCompletedWorker() {

@@ -478,6 +478,22 @@ bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; boot V0 V0 0 
 chk "别的条目（重启到指定的系统）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
 bfresh 7f; boot V0 V0 0 b
 chk "没有 OneShot ⇒ 什么都不做" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ -z "$(p error)" ]'
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android; "$D" ota "$T/misc.img" a; boot V0 V0 0 b
+chk "等于 self，但下次开机要启动另一槽（OTA 装好了）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ -z "$(p error)" ]'
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android; "$D" bcb "$T/misc.img" bootonce-bootloader; boot V0 V0 0 b
+chk "等于 self，但 BCB 待执行（init 已为重启写好）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+
+echo "═ B2c 开机完成时的删除与关机钩子在 misc 的 flock 下串行"
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery
+"$D" lockmisc 1500 > "$T/lockout" & LP=$!
+for i in $(seq 100); do grep -q locked "$T/lockout" 2>/dev/null && break; sleep 0.02; done
+t0=$(date +%s%N); sd reboot,recovery; t1=$(date +%s%N); wait $LP
+chk "另一进程持锁时关机钩子等它放锁（≥1 s）之后才读写，照常写 gk3-android" '[ "$(cat "$T/lockout")" = locked=1 ] && [ $(( (t1 - t0) / 1000000 )) -ge 1000 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android
+"$D" lockmisc 1500 > "$T/lockout" & LP=$!
+for i in $(seq 100); do grep -q locked "$T/lockout" 2>/dev/null && break; sleep 0.02; done
+t0=$(date +%s%N); boot V0 V0 0 b; t1=$(date +%s%N); wait $LP
+chk "另一进程持锁时开机完成线程等它放锁（≥1 s）之后才删除" '[ $(( (t1 - t0) / 1000000 )) -ge 1000 ] && [ "$(efhex LoaderEntryOneShot)" = absent ] && [ -z "$(p error)" ]'
 
 echo "═ B3 五类请求：ack = <请求>:ok:<pid>-<序号>；写的变量一律 NV|BS|RT，写完置回 immutable"
 bfresh 7f

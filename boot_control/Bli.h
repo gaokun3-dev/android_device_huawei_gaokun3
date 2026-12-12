@@ -23,8 +23,9 @@ void StartBli();
 // 在启动时的读取完成之前调用会等它完成。
 std::string BliError();
 
-// 开机完成时调用：LoaderEntryOneShot等于LoaderEntrySelected（gk3boot在还在验证的开机交接前写下的）时删除它，
-// 之后的普通重启进外层的默认项。返回空串表示无需处理或已删除，"efivars"表示删除失败。
+// 开机完成时调用：LoaderEntryOneShot等于LoaderEntrySelected（gk3boot为还在验证的开机写下的）时删除它，之后的普通
+// 重启进外层的默认项；这时下一次重启仍必须交给gk3boot（同ShutdownMain的判断）时保留。与ShutdownMain在misc的flock下
+// 串行。返回空串表示无需处理、已删除或保留，"efivars"表示删除失败。
 std::string BliDropOneShotIfSelf();
 
 // LoaderEntryDefault存在且pred(小写的ID)为真时删除它，并更新default与default_index。

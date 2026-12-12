@@ -9,6 +9,7 @@
 //   driver bli                                            只起启动管理器变量的线程，等 bli 导出后打印属性
 //   driver request <req>                                  像 rc 那样设 request + ring=1，等 ack 并打印
 //   driver shutdown                                       ShutdownMain()（sys.powerctl 来自 GK3T_PROPS）
+//   driver lockmisc <ms>                                  拿 LockMiscForOneShot 的锁、打印 locked、持有 ms 毫秒后退出
 //   driver bcab <file> <a|b> <successful 0|1>             在 misc 里写安装器初始化的 bootloader_control（该槽 15/6），可标成功
 //   driver bcb <file> <command>                           在 misc 开头写 BCB 的 command
 //   driver s1 <file> <ESP 目录> [<aux>]                   模拟第一级：用 libgk3core 的 gk3_s1_decide 按记录与 ESP 上的登记文件
@@ -359,6 +360,13 @@ int main(int argc, char** argv) {
         printf("ring=%s\n", android::base::GetProperty("vendor.gaokun3.bootentry.ring", "").c_str());
         PrintBli();
         printf("ioctl get=%d set=%d\n", gk3t_getflags.load(), gk3t_setflags.load());
+        return 0;
+    }
+    if (argc >= 3 && !strcmp(argv[1], "lockmisc")) {
+        android::base::unique_fd l = gaokun3::LockMiscForOneShot();
+        printf("locked=%d\n", l.ok() ? 1 : 0);
+        fflush(stdout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(atoi(argv[2])));
         return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "shutdown")) {
