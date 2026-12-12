@@ -25,7 +25,7 @@ vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn|5f247932d422ec1972f8
 vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn|f4d48534c1cd162275eef0b8b898772bbd7b2e92
 vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn|53ba4e7805abe568b422fa9ac579d7beb7812fe3
 vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn|de6b1ff33de5c59d8270485b3417d4aceb2e3796
-vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin|869f910305d6de1fa04cfc9e14ebe1a2b286fcc1
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin|6f965f7ae8ecaa1448f8c938f31d7b9195ce8266
 vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn|390c92e930c630b769fe583498d512afc1f17c7f
 vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn|2c47fbf58f1fe55598166a5a7a5fe589ce6ac4d8
 vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn|633bba6323e736e6db5456742b9d1eb449749a08
