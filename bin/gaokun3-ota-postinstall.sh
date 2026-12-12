@@ -343,8 +343,12 @@ old_pointer() {
 }
 
 # ── 两种布局共用：版本目录与登记文件 ──
-# ESP上的当前版本（指针文件）就是这个ROM带的版本、版本目录里的文件也与vendor逐字节相同时，不登记；
-# 否则写版本目录，再写登记文件（slot=目标槽，tries=3）。只比较版本串相同与否，不比较新旧。
+# 只比较版本串相同与否，不比较新旧。版本串就是目录名，一个版本串只对应一个构建：
+#   EFI/gk3boot/<GV>/里已有的文件（非空）与vendor的不同，是同一版本串的另一个构建：保留ESP上的那一份，不写、不登记。
+#     同名的另一个构建无法试启动：原地覆盖的话，GV恰是当前版本时第一级采纳登记只记下id、不试启动，新的二进制
+#     不经试启动就成了当前版本，原先那份已证明可用的二进制也没了。
+#   ESP上的当前版本（指针文件）就是GV、版本目录里的文件也都在：不登记（ROM没有带来新的gk3boot）。
+#   其余：补写版本目录里缺少的文件，再写登记文件（slot=目标槽，tries=3）。
 trial_id() {   # 16位小写十六进制、不为全0；读不到/dev/urandom时用时间与$RANDOM
     _id=$(od -An -tx1 -N8 /dev/urandom 2>/dev/null | tr -d ' \n')
     case "$_id" in ????????????????) ;; *) _id="" ;; esac
@@ -353,11 +357,18 @@ trial_id() {   # 16位小写十六进制、不为全0；读不到/dev/urandom时
 }
 gk3_version() {
     [ -n "$GV" ] || return 0
+    _missing=0
+    for _f in gk3boot.efi fastboot.img; do
+        [ -f "$GK3_SRC/$_f" ] || continue
+        if [ ! -s "$GD/$GV/$_f" ]; then
+            _missing=1
+        elif ! cmp -s "$GK3_SRC/$_f" "$GD/$GV/$_f"; then
+            log "WARNING: EFI/gk3boot/$GV/ already holds a different build of gk3boot $GV; keeping it, not registering"
+            return 0
+        fi
+    done
     _c=$(head -n 1 "$GD/current" 2>/dev/null | tr -d '\r')
-    _same=1
-    cmp -s "$GK3_SRC/gk3boot.efi" "$GD/$GV/gk3boot.efi" 2>/dev/null || _same=0
-    [ ! -f "$GK3_SRC/fastboot.img" ] || cmp -s "$GK3_SRC/fastboot.img" "$GD/$GV/fastboot.img" 2>/dev/null || _same=0
-    if [ "$_c" = "$GV" ] && [ "$_same" = 1 ]; then
+    if [ "$_c" = "$GV" ] && [ "$_missing" = 0 ]; then
         log "gk3boot $GV is already the current version on the ESP; nothing to register"
         return 0
     fi
@@ -380,7 +391,7 @@ slot=$SUFFIX
 tries=3
 id=$_id
 " || fail "writing the registration file EFI/gk3boot/trial failed"
-    log "registered gk3boot $GV (slot _$SUFFIX, 3 tries, id $_id): the first stage tries it at the next boot; it becomes the current version once the new system finishes booting"
+    log "registered gk3boot $GV (slot _$SUFFIX, 3 tries, id $_id): unless the GK3 record already holds $GV as the current version, the first stage tries it at the next boot and it becomes the current version once the new system finishes booting"
 }
 
 # ── 旧布局：第一级与gk3-android.conf（都只在不存在时写）──

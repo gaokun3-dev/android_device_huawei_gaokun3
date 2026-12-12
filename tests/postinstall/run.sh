@@ -10,14 +10,16 @@
 # GK3_PI_SHELLS="…" 换一组（可以是绝对路径，例如一个把脚本交给容器里 busybox sh 的包装脚本）。
 #
 # D：旧布局选直连条目（只认 <32 位 hex>-android-<槽>.conf 且 linux 行恰为 /<同一 mid>/android/slot_<槽>/Image）与
-#    force_normal_boot。N：新布局（版本目录 + 登记文件的格式与字节、同版本不登记、写失败中止）。
+#    force_normal_boot。N：新布局（版本目录 + 登记文件的格式与字节、同版本不登记、ESP 上已有同一版本串的另一个构建时
+#    不覆盖也不登记、缺少的文件补写、写失败中止）。
 # O：旧布局迁移（指针文件取旧入口条目 efi 行的版本、只在没有或无效时写、所指的二进制不认得 recovery 放在 boot 里时不写；
 #    第一级与 gk3-android.conf 只在没有时写；旧入口条目只换 efi 行、删 version 行；带计数的改名；off 模式两槽新建；
 #    删 .staged；指针、登记文件与第一级都早于改写；写失败中止且不改写旧条目；重复运行幂等）。
 # R：救援条目。T：loader.conf 一概不改（迁移之后只由 HAL 删我们写的 default 行）。
 # X（先运行过 tests/boot_control/run.sh 才有）：postinstall 的输出 → 第一级采纳登记（boot_control 测试程序的 s1，用 libgk3core
 #    的 gk3_s1_decide）→ HAL 开机完成 → 提交与清理之后的 ESP 逐项比对；试启动失败之后 HAL 删除它的目录，再失败一次时第一级
-#    停在终止路径、不经扫描加载先前失败的版本。misc 用 gk3boot 的 gk3-misc init 初始化、dump 检查。
+#    停在终止路径、不经扫描加载先前失败的版本；ESP 上的当前版本与 ROM 带的版本串相同、构建不同时，第一级照旧加载原来那份。
+#    misc 用 gk3boot 的 gk3-misc init 初始化、dump 检查。
 #
 # ⚠️ 测的是 shell 逻辑：真 vfat、toybox 的各命令细节、SELinux（postinstall 跑在旧槽策略下）要上机看。
 set -u
@@ -121,9 +123,22 @@ echo "  N2 新布局、current 已是 $V1、版本目录逐字节相同 ⇒ 不�
 scn n2 "$V1" "$V1"; cp "$EFI" "$P/sc-n2/esp/EFI/gk3boot/$V1/gk3boot.efi"; N0=$(snap "$P/sc-n2/esp"); go n2
 chk "RC=0、ESP 一字未改" '[ "$RC" = 0 ] && [ "$(snap "$P/run/esp")" = "$N0" ] && echo "$OUT" | grep -q "nothing to register"'
 
-echo "  N3 新布局、current 是 $V1 但版本目录里的 gk3boot.efi 不同（同一版本串重新构建）⇒ 重写并登记"
-scn n3 "$V1" "$V1"; go n3
-chk "RC=0、gk3boot.efi 换成 vendor 的、登记文件写了" '[ "$RC" = 0 ] && same "$EFI" "$GD/$V1/gk3boot.efi" && [ -f "$GD/trial" ]'
+echo "  N3 新布局、current 是 $V1 但版本目录里的 gk3boot.efi 不同（同一版本串的另一个构建）⇒ 保留 ESP 上的那一份、不登记、记 WARNING"
+DIFFB="WARNING: EFI/gk3boot/$V1/ already holds a different build of gk3boot $V1; keeping it, not registering"
+scn n3 "$V1" "$V1"; N0=$(snap "$P/sc-n3/esp"); go n3
+chk "RC=0、ESP 一字未改（gk3boot.efi 仍是原来的构建）、没有登记文件、日志有 WARNING" '[ "$RC" = 0 ] && [ "$(snap "$P/run/esp")" = "$N0" ] && same "$EFI2" "$GD/$V1/gk3boot.efi" && [ ! -e "$GD/trial" ] && echo "$OUT" | grep -qF "$DIFFB"'
+scn n3 "$V1" "$V1"; cp "$EFI" "$P/sc-n3/esp/EFI/gk3boot/$V1/gk3boot.efi"; printf '\037\213 another fastboot' > "$P/sc-n3/esp/EFI/gk3boot/$V1/fastboot.img"
+N0=$(snap "$P/sc-n3/esp"); go n3
+chk "只有 fastboot.img 不同 ⇒ 同样保留、不登记" '[ "$RC" = 0 ] && [ "$(snap "$P/run/esp")" = "$N0" ] && [ ! -e "$GD/trial" ] && echo "$OUT" | grep -qF "$DIFFB"'
+scn n3 "$V1" 0.3.9; mkdir -p "$P/sc-n3/esp/EFI/gk3boot/$V1"; cp "$EFI2" "$P/sc-n3/esp/EFI/gk3boot/$V1/gk3boot.efi"; cp "$FB" "$P/sc-n3/esp/EFI/gk3boot/$V1/fastboot.img"
+N0=$(snap "$P/sc-n3/esp"); go n3
+chk "current 是 0.3.9、ESP 上已有另一个构建的 $V1/ ⇒ 同样保留、不登记" '[ "$RC" = 0 ] && [ "$(snap "$P/run/esp")" = "$N0" ] && [ ! -e "$GD/trial" ] && echo "$OUT" | grep -qF "$DIFFB"'
+
+echo "  N3b 新布局、current 是 $V1、gk3boot.efi 相同而 fastboot.img 缺失或为空 ⇒ 补写 fastboot.img、照常登记"
+scn n3b "$V1" "$V1"; cp "$EFI" "$P/sc-n3b/esp/EFI/gk3boot/$V1/gk3boot.efi"; rm "$P/sc-n3b/esp/EFI/gk3boot/$V1/fastboot.img"; go n3b
+chk "缺失 ⇒ RC=0、fastboot.img 与 vendor 相同、gk3boot.efi 不变、登记文件写了" '[ "$RC" = 0 ] && same "$FB" "$GD/$V1/fastboot.img" && same "$EFI" "$GD/$V1/gk3boot.efi" && [ -f "$GD/trial" ] && ! echo "$OUT" | grep -q WARNING'
+scn n3b "$V1" "$V1"; cp "$EFI" "$P/sc-n3b/esp/EFI/gk3boot/$V1/gk3boot.efi"; : > "$P/sc-n3b/esp/EFI/gk3boot/$V1/fastboot.img"; go n3b
+chk "为空 ⇒ 同样补写、登记" '[ "$RC" = 0 ] && same "$FB" "$GD/$V1/fastboot.img" && [ -f "$GD/trial" ] && noleft'
 
 echo "  N4 写版本目录或登记文件失败 ⇒ 中止 OTA、不留登记文件"
 scn n4 "$V1" 0.3.9; GK3_PI_FAIL_CP=/$V1/gk3boot.efi.new go n4
@@ -372,6 +387,14 @@ if [ -x "$D" ] && [ -x "$GM" ] && [ -n "${SH:-}" ]; then
     chk "再 OTA（目标 a）带 0.4.1：RC=0、登记 0.4.1，仍没有指针文件" '[ "$RC" = 0 ] && grep -qx "version=0.4.1" "$HE/EFI/gk3boot/trial" && [ ! -e "$HE/EFI/gk3boot/current" ]'
     S1OUT=$(boots 5)
     chk "第一级：试启动 0.4.1 三次，之后每次开机都走终止路径（$V1 的目录已不在，扫描没有可选的）" '[ "$S1OUT" = "load=0.4.1 trial=1 why=no_cur|load=0.4.1 trial=1 why=no_cur|load=0.4.1 trial=1 why=no_cur|load=- trial=0 why=trial_exhausted,no_cur|load=- trial=0 why=no_cur|" ]'
+
+    echo "  X5 新布局：安装器装的 $V1 是当前版本，OTA 带同一版本串的另一个构建 ⇒ postinstall 不覆盖、不登记；第一级照旧按记录加载原来那份 $V1"
+    rm -rf "$T"; mkdir -p "$T"; scn x5 "" "$V1"; cp -R "$P/sc-x5/esp" "$HE"
+    head -c 65536 /dev/zero > "$T/misc.img"; "$GM" init "$T/misc.img" --slot a --s2ver "$V1" > "$T/init.log"
+    pi
+    chk "postinstall RC=0、没有登记文件、$V1/gk3boot.efi 仍是原来的构建" '[ "$RC" = 0 ] && [ ! -e "$HE/EFI/gk3boot/trial" ] && same "$EFI2" "$HE/EFI/gk3boot/$V1/gk3boot.efi" && ! same "$EFI" "$EFI2"'
+    M0=$(md5q "$T/misc.img"); S1OUT=$(boots 2)
+    chk "第一级两次开机都按记录加载 $V1、不试启动，记录一字未改" '[ "$S1OUT" = "load=$V1 trial=0 why=|load=$V1 trial=0 why=|" ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
 else
     echo "════════ 交叉：跳过（先运行 tests/boot_control/run.sh 编出 HAL 的主机测试程序与 gk3-misc）"
 fi
