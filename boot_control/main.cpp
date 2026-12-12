@@ -30,7 +30,7 @@ using aidl::android::hardware::boot::IBootControl;
 int main(int argc, char* argv[]) {
     android::base::InitLogging(argv, android::base::KernelLogger);
 
-    // 由on shutdown触发器调用（不注册binder服务也不启动后台线程）：正常关机时删除开机预置的LoaderEntryOneShot。
+    // 由on shutdown触发器调用（不注册binder服务也不启动后台线程）：必须交给gk3boot的重启写LoaderEntryOneShot。
     if (argc > 1 && std::string(argv[1]) == "--gk3-shutdown") return gaokun3::ShutdownMain();
 
     ABinderProcess_setThreadPoolMaxThreadCount(0);

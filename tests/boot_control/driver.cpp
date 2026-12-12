@@ -324,6 +324,13 @@ int main(int argc, char** argv) {
         Save(argv[2], m);
         return 0;
     }
+    if (argc >= 4 && !strcmp(argv[1], "ota")) {   // ota <misc> <目标槽>：update_engine装好之后的setActiveBootSlot
+        Load(argv[2], m);
+        unsigned slot = argv[3][0] == 'b';
+        gk3_bcab_set_active(m + GK3_MISC_BCAB_OFF, slot, !slot);
+        Save(argv[2], m);
+        return 0;
+    }
     if (argc >= 4 && !strcmp(argv[1], "bcb")) {
         Load(argv[2], m);
         memset(m, 0, 32);

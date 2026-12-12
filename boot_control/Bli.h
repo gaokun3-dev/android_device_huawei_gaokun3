@@ -18,7 +18,7 @@ namespace gaokun3 {
 // LoaderEntrySelected的值，Android里的重启仍回到Android），然后处理Parts经rc转来的请求。
 void StartBli();
 
-// efivarfs不可用或开机预置写入失败时返回"efivars"，否则返回空串（开机完成线程据此汇总error）。
+// efivarfs不可用时返回"efivars"，否则返回空串（开机完成线程据此汇总error）。
 // 在启动时的读取完成之前调用会等它完成。
 std::string BliError();
 
@@ -26,8 +26,9 @@ std::string BliError();
 // 返回空串表示无需处理或已删除，"efivars"表示删除失败。
 std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& pred);
 
-// --gk3-shutdown（rc的on shutdown调用，不注册binder服务、不启动线程）：正常关机且LoaderEntryOneShot等于
-// LoaderEntrySelected时删除它，下次开机进入外层的默认项；重启时保留，仍回到Android。总是返回0，不阻塞关机。
+// --gk3-shutdown（rc的on shutdown调用，不注册binder服务、不启动线程）：重启且必须交给gk3boot时（misc里有待执行的
+// BCB、当前槽未标成功、或下次开机要启动另一槽），LoaderEntryOneShot还没有值就写成LoaderEntrySelected，这次重启回到
+// Android；其余的重启与关机不写，下次开机进外层的默认项。总是返回0，不阻塞关机。
 int ShutdownMain();
 
 }  // namespace gaokun3

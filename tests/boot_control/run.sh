@@ -22,7 +22,7 @@
 # M：从旧布局迁移之后的清理（loader.conf 只删我们的 default 行且其余字节不变、先于删条目；旧条目、直连条目（linux 行
 #    改过的保留）、救援与 recovery 条目、ESP 副本、空的 <mid>/、旧布局的 LoaderEntryDefault），gk3-android.conf 缺失或
 #    不能经第一级启动时不清理（判定用例在 android-entry-cases.sh，与 postinstall 的测试共用），清理之后同一次开机回收旧版本目录。
-# B：启动管理器变量：开机预置 OneShot、关机时只在值等于 self 时删除、五类请求、android-pending（BCB 非空、当前槽未标成功）、
+# B：启动管理器变量：开机不写 OneShot、重启时只在必须交给 gk3boot（BCB 待执行、当前槽未标成功、下次开机启动另一槽）时写、五类请求、android-pending（BCB 非空、当前槽未标成功）、
 #    no-bli、缺功能位、序号越界、immutable 桩被调用、超过 91 字节的 ID 跳过、不认识的请求、写失败与 efivarfs 没挂上。
 # P：属性导出（HAL 启动后与开机完成后），rc 的 35 个触发器与 on shutdown。
 # V：EfiVars（efivarfs 上的变量读写）。E：另编一个小程序测找 ESP 的规则（真的 EspSlot.cpp，块设备换成目录、
@@ -440,25 +440,36 @@ vmode() { stat -c %a "$EVF/$1-$GUID"; }
 efsnap() { (cd "$EVF" && for f in $(LC_ALL=C ls); do echo "$f $(md5q "$f")"; done); }
 sets() { echo "$OUT" | sed -n 's/^ioctl get=[0-9]* set=//p'; }
 
-echo "═ B1 开机预置：读到 LoaderEntrySelected、LoaderFeatures 有 bit3 ⇒ LoaderEntryOneShot = 它（NV|BS|RT），之后置回 immutable"
+echo "═ B1 开机时不写 LoaderEntryOneShot（只在必须交给 gk3boot 的重启时写，B2）"
 bfresh 7f; blis
-chk "LoaderEntryOneShot = gk3-android 的 07000000 + UTF-16LE + 0000、0444" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ "$(vmode LoaderEntryOneShot)" = 444 ] && [ "$(sets)" -ge 1 ]'
+chk "bli=1、oneshot_ok=1、LoaderEntryOneShot 不存在" '[ "$(p bli)" = 1 ] && [ "$(p oneshot_ok)" = 1 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
 bfresh 07; blis
-chk "没有 bit3 ⇒ 不写、oneshot_ok=0" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$(p oneshot_ok)" = 0 ]'
+chk "没有 bit3 ⇒ oneshot_ok=0" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$(p oneshot_ok)" = 0 ]'
 bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; blis
 chk "没有 LoaderEntrySelected ⇒ bli=0、不写、error 空" '[ "$(p bli)" = 0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$(efsnap | grep -c .)" = 2 ]'
 
-echo "═ B2 关机（--gk3-shutdown）：sys.powerctl 以 shutdown 开头且 LoaderEntryOneShot 等于 LoaderEntrySelected 时删除"
-sd() { printf 'sys.powerctl=%s\n' "$1" > "$T/props"; OUT=$(GK3T_PROPS="$T/props" "$D" shutdown 2>>"$T/log"); }
-bfresh 7f; blis >/dev/null
-sd reboot,userrequested
-chk "重启 ⇒ 保留、rc=0" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
-sd shutdown,userrequested
-chk "关机、值等于 self ⇒ 删除" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
-"$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; sd shutdown,userrequested
-chk "值是别的条目（重启到指定的系统之后关机）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
-export GK3T_NO_EFIVARFS=1; sd shutdown; unset GK3T_NO_EFIVARFS
-chk "efivarfs 没挂上 ⇒ 什么都不做、rc=0" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+echo "═ B2 重启（--gk3-shutdown）：BCB 待执行、当前槽未标成功、下次开机启动另一槽时写 LoaderEntryOneShot = LoaderEntrySelected"
+sd() { printf 'sys.powerctl=%s\nro.boot.slot_suffix=_b\n' "$1" > "$T/props"; OUT=$(GK3T_PROPS="$T/props" "$D" shutdown 2>>"$T/log"); }
+bfresh 7f; sd reboot,userrequested
+chk "普通重启（没有待办）⇒ 不写、rc=0：进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd reboot,recovery
+chk "reboot,recovery（init 写好了 BCB）⇒ 写 gk3-android、0444" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ "$(vmode LoaderEntryOneShot)" = 444 ]'
+bfresh 7f; "$D" bcb "$T/misc.img" bootonce-bootloader; sd reboot,bootloader
+chk "reboot,bootloader ⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" ota "$T/misc.img" a; sd reboot,
+chk "OTA 装好、下次开机启动 _a ⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" bcab "$T/misc.img" b 0; sd reboot,userrequested
+chk "当前槽 _b 未标成功（新槽验证中）⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; "$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; sd reboot,recovery
+chk "已有别的 OneShot（重启到指定的系统）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd shutdown,userrequested
+chk "关机（即使 BCB 待执行）⇒ 不写：开机进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 07; "$D" bcb "$T/misc.img" boot-recovery; sd reboot,recovery
+chk "外层没有 bit3 ⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; "$D" bcb "$T/misc.img" boot-recovery; sd reboot,recovery
+chk "没有 LoaderEntrySelected ⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; export GK3T_NO_EFIVARFS=1; sd reboot,recovery; unset GK3T_NO_EFIVARFS
+chk "efivarfs 没挂上 ⇒ 什么都不做、rc=0" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
 
 echo "═ B3 五类请求：ack = <请求>:ok:<pid>-<序号>；写的变量一律 NV|BS|RT，写完置回 immutable"
 bfresh 7f
@@ -470,7 +481,7 @@ chk "oneshot_1 ⇒ LoaderEntryOneShot = windows-boot-manager" '[[ "$(ack)" =~ ^o
 req default_2
 chk "default_2 ⇒ LoaderEntryDefault = debian-12.conf、0444；default 与 default_index 跟着更新" '[[ "$(ack)" =~ ^default_2:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var debian-12.conf)" ] && [ "$(vmode LoaderEntryDefault)" = 444 ] && [ "$(p default)" = debian-12.conf ] && [ "$(p default_index)" = 2 ]'
 req default_android
-chk "default_android ⇒ LoaderEntryDefault = LoaderEntrySelected 的值（改写已有的 immutable 变量）" '[[ "$(ack)" =~ ^default_android:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var gk3-android)" ] && [ "$(p default_index)" = 0 ] && [ "$(sets)" -ge 3 ]'
+chk "default_android ⇒ LoaderEntryDefault = LoaderEntrySelected 的值（改写已有的 immutable 变量）" '[[ "$(ack)" =~ ^default_android:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var gk3-android)" ] && [ "$(p default_index)" = 0 ] && [ "$(sets)" -ge 2 ]'
 req default_clear
 chk "default_clear ⇒ 删除；default 空、default_index=-1" '[[ "$(ack)" =~ ^default_clear:ok: ]] && [ "$(efhex LoaderEntryDefault)" = absent ] && [ -z "$(p default)" ] && [ "$(p default_index)" = -1 ]'
 
@@ -480,7 +491,7 @@ req oneshot_1
 chk "BCB 的 command 非空 ⇒ error:android-pending、OneShot 不变" '[[ "$(ack)" =~ ^oneshot_1:error:android-pending: ]] && [ "$(efhex LoaderEntryOneShot)" = "$OS0" ]'
 bfresh 7f; "$D" bcab "$T/misc.img" b 0
 req oneshot_1
-chk "当前槽 _b 未标成功（OTA 新槽验证中）⇒ error:android-pending" '[[ "$(ack)" =~ ^oneshot_1:error:android-pending: ]] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+chk "当前槽 _b 未标成功（OTA 新槽验证中）⇒ error:android-pending" '[[ "$(ack)" =~ ^oneshot_1:error:android-pending: ]] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
 req default_1
 chk "default_1 不受限 ⇒ ok" '[[ "$(ack)" =~ ^default_1:ok: ]]'
 req menu
