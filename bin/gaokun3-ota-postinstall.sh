@@ -169,6 +169,8 @@ put_text() {   # $1=目标 $2=内容
 # ── 旧布局：同步目标槽的ESP副本、直连条目options与救援条目 ──
 # 本机原先由systemd-boot经直连条目直接启动内核，postinstall把boot_<slot>解包到ESP上对应槽位的目录（boot分区为源，
 # ESP文件为派生副本）。迁移完成、HAL清理之前，直连条目仍是systemd-boot菜单里的后备项，照旧同步。
+# 改写条目都是先写.new、sync之后再改名（理由同put_text）：直连条目成了空文件，is_direct_entry就不认它，之后以这一槽为
+# 目标的OTA都会中止；救援条目成了空文件，菜单里的救援系统就无法启动。
 old_sync() {
     [ -x "$EXTRACT" ] || fail "$EXTRACT is missing or not executable"
     [ -e "$BOOT_DEV" ] || fail "$BOOT_DEV does not exist (are there boot_a/boot_b partitions?)"
@@ -240,8 +242,8 @@ old_sync() {
                 *) NEWCMD="$NEWCMD androidboot.force_normal_boot=1" ;;
             esac
         fi
-        if awk -v cmd="$NEWCMD" '/^options[[:space:]]/ { print "options    " cmd; next } { print }'            "$ENT" > "$ENT.new" && grep -q "^options " "$ENT.new"; then
-            mv -f "$ENT.new" "$ENT"
+        if awk -v cmd="$NEWCMD" '/^options[[:space:]]/ { print "options    " cmd; next } { print }'            "$ENT" > "$ENT.new" && grep -q "^options " "$ENT.new" &&
+           sync && mv -f "$ENT.new" "$ENT"; then
             log "entry options synced with the boot.img cmdline ($(wc -c < "$DEST/cmdline.txt") bytes)"
         else
             rm -f "$ENT.new"
@@ -277,7 +279,7 @@ old_sync() {
             if sed -e "s|^title .*|title      gaokun3 rescue (slot b kernel)|" -e "s|^version .*|version    gaokun3-rescue-b|" \
                    -e "s|^sort-key .*|sort-key   linux2|" -e "s|^\(linux[[:space:]].*\)/android/slot_a/|\1/android/slot_b/|" \
                    -e "s|^\(devicetree[[:space:]].*\)/android/slot_a/|\1/android/slot_b/|" "$RA" > "$RB.new" &&
-               grep -q "^linux .*/android/slot_b/Image" "$RB.new" && mv -f "$RB.new" "$RB"; then
+               grep -q "^linux .*/android/slot_b/Image" "$RB.new" && sync && mv -f "$RB.new" "$RB"; then
                 log "rescue entry: derived ${RB##*/} (slot_b kernel) from ${RA##*/}"
             else
                 rm -f "$RB.new"; log "WARNING: could not derive ${RB##*/} (the rescue system still starts from ${RA##*/})"
@@ -291,7 +293,7 @@ old_sync() {
                    /^title[[:space:]]/ { t = $0; sub(/^title[[:space:]]+/, "", t); if (t == old) { print "title      gaokun3 rescue (slot " sl " kernel)"; next } }
                    { print }' "$e" > "$e.new" && grep -q "^options " "$e.new"; then
                 if cmp -s "$e.new" "$e"; then rm -f "$e.new"
-                elif mv -f "$e.new" "$e"; then log "rescue entry ${e##*/}: options synced with the boot.img cmdline (installer rules)"
+                elif sync && mv -f "$e.new" "$e"; then log "rescue entry ${e##*/}: options synced with the boot.img cmdline (installer rules)"
                 else rm -f "$e.new"; log "WARNING: could not sync the options of rescue entry ${e##*/} (it keeps working with the old cmdline)"; fi
             else
                 rm -f "$e.new"; log "WARNING: could not sync the options of rescue entry ${e##*/} (it keeps working with the old cmdline)"
