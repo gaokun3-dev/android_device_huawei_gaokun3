@@ -51,7 +51,8 @@
                扬声器：hw:0,1（WSA_CODEC_DMA_RX_0 ← MultiMedia2）
                耳机：hw:0,0（RX_CODEC_DMA_RX_0 ← MultiMedia1）
                内置麦：hw:0,3（VA_CODEC_DMA_TX_0 → MultiMedia4）
-               头戴麦：hw:0,2（TX_CODEC_DMA_TX_3 → MultiMedia3） -->
+               头戴麦：hw:0,2（TX_CODEC_DMA_TX_3 → MultiMedia3）
+               DisplayPort：hw:0,4（DISPLAY_PORT_RX_0 ← MultiMedia5）、hw:0,5（DISPLAY_PORT_RX_1 ← MultiMedia6） -->
         <devicePort tagName="Speaker" type="AUDIO_DEVICE_OUT_SPEAKER" role="sink"
                     address="CARD_0_DEV_1">
         </devicePort>
@@ -86,6 +87,18 @@
             <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                      samplingRates="48000" channelMasks="AUDIO_CHANNEL_IN_STEREO"/>
         </devicePort>
+
+        <!-- USB-C外接显示器的DisplayPort音频。Android没有单独的DisplayPort音频设备类型，外接显示器音频
+             统一按HDMI处理。显示器点亮且EDID声明支持音频时，声卡的DP jack经输入事件同时上报线路输出与
+             视频输出，WiredAccessoryManager据此以空地址连接DEVICE_OUT_HDMI，因此与有线耳机
+             一样不声明address。
+             两个USB-C口各对应一路DP与一个PCM，由crdroid-patches:patches/hardware-interfaces/0016按属性
+             ro.vendor.audio.primary.alsa.out_device.hdmi读取ALSA jack控件，选用已接显示器的一路。
+             DP后端固定为48kHz立体声16位（内核sc8280xp_be_hw_params_fixup与拓扑），故只声明该剖面。 -->
+        <devicePort tagName="DisplayPort Out" type="AUDIO_DEVICE_OUT_HDMI" role="sink">
+            <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                     samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+        </devicePort>
     </devicePorts>
     <routes>
         <route type="mix" sink="Speaker"
@@ -93,6 +106,8 @@
         <route type="mix" sink="Wired Headphones"
                sources="primary output"/>
         <route type="mix" sink="Wired Headset"
+               sources="primary output"/>
+        <route type="mix" sink="DisplayPort Out"
                sources="primary output"/>
         <route type="mix" sink="primary input"
                sources="Built-In Mic,Wired Headset Mic"/>

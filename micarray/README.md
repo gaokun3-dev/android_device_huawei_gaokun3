@@ -65,7 +65,7 @@ python3 device/huawei/gaokun3/micarray/tplg-four-channel-capture.py \
     vendor/huawei/gaokun3/proprietary/vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin
 ```
 
-该脚本校验原始拓扑的SHA-256，将`MultiMedia4 Capture`的声道上限字节由`2`改为`4`并校验输出SHA-256，支持幂等执行。脚本认得两份拓扑：`linux-firmware`提交466e500d（首个包含它的发布为20261124）中的X13s拓扑（`373447400a...` → `c92a8162...`），含外接显示器音频所需的DisplayPort图，vendor仓库使用这一份；audioreach-topology fe7d4c4的预编译拓扑（`ee911c74...` → `8f5f040b...`），不含DisplayPort图。之后按[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)更新该文件在`proprietary-files.txt`中的校验值。
+该脚本校验原始拓扑的SHA-256，将`MultiMedia4 Capture`的声道上限字节由`2`改为`4`并校验输出SHA-256，支持幂等执行。脚本可识别两份拓扑：`linux-firmware`提交466e500d（首个包含它的发布为20261124）中的X13s拓扑（`373447400a...` → `c92a8162...`），含外接显示器音频所需的DisplayPort图，vendor仓库使用这一份；audioreach-topology fe7d4c4的预编译拓扑（`ee911c74...` → `8f5f040b...`），不含DisplayPort图。之后按[`docs/dev/vendor-repo.md`](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/vendor-repo.md)更新该文件在`proprietary-files.txt`中的校验值。
 
 ## 通话回声消除（AEC3）与NPU降噪串联
 
