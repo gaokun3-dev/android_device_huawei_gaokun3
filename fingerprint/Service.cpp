@@ -749,14 +749,16 @@ class Fingerprint final : public BnFingerprint {
         location.sensorLocationX = 0;
         location.sensorLocationY = 172 - 78;
         location.sensorRadius = 78;
-        // The framework and Settings take "" as the default display, but
-        // SystemUI's side fingerprint indicator looks the location up by the
-        // display's unique ID only (SideFpsSensorInteractor, no "" fallback)
-        // and stays hidden without it. "local:0" is the built-in panel's ID
-        // (drm_hwcomposer physical display 0).
+        // 框架和设置把""当作默认显示器，但SystemUI的侧边指纹提示只按显示器的唯一ID查找位置
+        // （SideFpsSensorInteractor，不回退到""），未找到时不显示，所以另报内屏的ID。
+        // 内屏的ID通常由SurfaceFlinger从drm_hwcomposer为DSI连接器生成的EDID推导
+        // （crdroid-patches:patches/drm-hwcomposer/0006：厂商"LNX"，名称"DSI-1"，端口0）；
+        // HWC启动时内屏尚未就绪等情况下，SurfaceFlinger留在旧的多屏模式，内屏的ID为"local:0"。
         SensorLocation builtIn = location;
-        builtIn.display = "local:0";
-        p.sensorLocations = {location, builtIn};
+        builtIn.display = "local:4625715988344550912";
+        SensorLocation legacy = location;
+        legacy.display = "local:0";
+        p.sensorLocations = {location, builtIn, legacy};
         *out = {p}; return ScopedAStatus::ok();
     }
     ScopedAStatus createSession(int32_t sensor, int32_t user,
