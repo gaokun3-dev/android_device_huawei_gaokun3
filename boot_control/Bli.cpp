@@ -22,7 +22,7 @@
  *   menu             LoaderConfigTimeoutOneShot=menu-force（下次开机显示外层的菜单、不倒计时）；需要功能位1
  *   oneshot_<i>      LoaderEntryOneShot=entry.<i>（只启动一次）；需要功能位3；Android有待办时拒绝
  *   default_<i>      LoaderEntryDefault=entry.<i>；需要功能位2
- *   default_android  LoaderEntryDefault=LoaderEntrySelected的值（迁移清理删掉了它时为android属性的值）；需要功能位2
+ *   default_android  LoaderEntryDefault=LoaderEntrySelected的值（迁移清理删掉了它时为BliSelfRemovedIf记下的gk3-android的ID）；需要功能位2
  *   default_clear    删除LoaderEntryDefault，默认项由外层自己的配置决定；需要功能位2
  * 错误原因：no-bli、feature、index、android-pending、efivars、unknown-request。
  * Android有待办：BCB的command非空（恢复出厂、进recovery等），或当前槽还没有标记为启动成功（OTA的新槽正在验证），
