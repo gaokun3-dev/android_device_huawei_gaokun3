@@ -8,7 +8,7 @@
 //   driver run                                            起线程、设触发属性、等 done，打印导出的属性（属性来自 GK3T_PROPS）
 //   driver bli                                            只起启动管理器变量的线程，等 bli 导出后打印属性
 //   driver request <req>                                  像 rc 那样设 request + ring=1，等 ack 并打印
-//   driver shutdown                                       ShutdownMain()（sys.powerctl 来自 GK3T_PROPS）
+//   driver shutdown                                       ShutdownMain()（sys.shutdown.requested 来自 GK3T_PROPS）
 //   driver lockmisc <ms>                                  拿 LockMiscForOneShot 的锁、打印 locked、持有 ms 毫秒后退出
 //   driver bcab <file> <a|b> <successful 0|1>             在 misc 里写安装器初始化的 bootloader_control（该槽 15/6），可标成功
 //   driver bcb <file> <command>                           在 misc 开头写 BCB 的 command

@@ -20,10 +20,8 @@ allow hal_bootctl_default boot_block_device:blk_file getattr;
 # gk3boot的ESP整理（boot_control/Gk3Boot.cpp）：回收版本目录与旧布局的ESP副本（rmdir）、lstat目录判定。
 allow hal_bootctl_default vfat:dir { create rmdir getattr };
 
-# 关机钩子（--gk3-shutdown）读取sys.powerctl以区分关机与重启。
-# powerctl_prop在system/sepolicy/private/property.te非coredomain读core_property_type的neverallow豁免列表中。
+# 关机钩子（--gk3-shutdown）读sys.shutdown.requested区分关机与重启，它属exported_system_prop，所有域可读。
 # 其余所需权限均已就绪：misc读写见AOSP vendor/hal_bootctl_default.te，ro.boot.gk3boot.*属bootloader_prop，vendor.gaokun3.*见vendor_gaokun3_props.te。
-get_prop(hal_bootctl_default, powerctl_prop)
 
 # 启动管理器变量（boot_control/EfiVars.cpp、Bli.cpp）：读外层写的LoaderEntrySelected、LoaderEntries、LoaderFeatures，
 # 写与删LoaderEntryOneShot、LoaderEntryDefault、LoaderConfigTimeoutOneShot。新建变量即在efivarfs根目录新建文件。

@@ -34,7 +34,9 @@ std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& pred
 
 // --gk3-shutdown（rc的on shutdown调用，不注册binder服务、不启动线程）：重启且必须交给gk3boot时（misc里有待执行的
 // BCB、当前槽未标成功、或下次开机要启动另一槽），LoaderEntryOneShot还没有值就写成LoaderEntrySelected，这次重启回到
-// Android；其余的重启与关机不写，下次开机进外层的默认项。总是返回0，不阻塞关机。
+// Android；其余的重启与关机不写，下次开机进外层的默认项。关机与重启按sys.shutdown.requested区分（init不把
+// sys.powerctl写进属性区）：经框架关机时它以"0"开头；直接设置sys.powerctl关机（reboot -p）时没有这个属性，按重启
+// 处理。总是返回0，不阻塞关机。
 int ShutdownMain();
 
 }  // namespace gaokun3

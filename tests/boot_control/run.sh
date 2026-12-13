@@ -449,26 +449,37 @@ bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; blis
 chk "没有 LoaderEntrySelected ⇒ bli=0、不写、error 空" '[ "$(p bli)" = 0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$(efsnap | grep -c .)" = 2 ]'
 
 echo "═ B2 重启（--gk3-shutdown）：BCB 待执行、当前槽未标成功、下次开机启动另一槽时写 LoaderEntryOneShot = LoaderEntrySelected"
-sd() { printf 'sys.powerctl=%s\nro.boot.slot_suffix=_b\n' "$1" > "$T/props"; OUT=$(GK3T_PROPS="$T/props" "$D" shutdown 2>>"$T/log"); }
-bfresh 7f; sd reboot,userrequested
-chk "普通重启（没有待办）⇒ 不写、rc=0：进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
-bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd reboot,recovery
-chk "reboot,recovery（init 写好了 BCB）⇒ 写 gk3-android、0444" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ "$(vmode LoaderEntryOneShot)" = 444 ]'
-bfresh 7f; "$D" bcb "$T/misc.img" bootonce-bootloader; sd reboot,bootloader
-chk "reboot,bootloader ⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
-bfresh 7f; "$D" ota "$T/misc.img" a; sd reboot,
+# 关机钩子按 sys.shutdown.requested 区分关机与重启（init 不把 sys.powerctl 写进属性区，钩子读到的总是空串）：
+# 经框架时 ShutdownThread 写 "1"+原因（重启）或 "0"+原因（关机）；adb reboot、reboot 命令直接设 sys.powerctl，没有这个属性。
+# sd <sys.shutdown.requested 的值>，"-" 表示不设（直接设 sys.powerctl 的情形）。与真机一样，属性里没有 sys.powerctl。
+sd() { { [ "$1" = - ] || printf 'sys.shutdown.requested=%s\n' "$1"; printf 'ro.boot.slot_suffix=_b\n'; } > "$T/props"; OUT=$(GK3T_PROPS="$T/props" "$D" shutdown 2>>"$T/log"); }
+bfresh 7f; sd 1
+chk "经框架的普通重启（没有待办）⇒ 不写、rc=0：进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; sd -
+chk "adb reboot（没有 sys.shutdown.requested，没有待办）⇒ 不写" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd -
+chk "adb reboot recovery（init 写好了 BCB，没有 sys.shutdown.requested）⇒ 写 gk3-android、0444" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ "$(vmode LoaderEntryOneShot)" = 444 ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd 1recovery
+chk "经框架重启到 recovery（1recovery）⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" bcb "$T/misc.img" bootonce-bootloader; sd -
+chk "adb reboot bootloader ⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" ota "$T/misc.img" a; sd 1
 chk "OTA 装好、下次开机启动 _a ⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
-bfresh 7f; "$D" bcab "$T/misc.img" b 0; sd reboot,userrequested
+bfresh 7f; "$D" bcab "$T/misc.img" b 0; sd 1userrequested
 chk "当前槽 _b 未标成功（新槽验证中）⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
-bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; "$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; sd reboot,recovery
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; "$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; sd -
 chk "已有别的 OneShot（重启到指定的系统）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
-bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd shutdown,userrequested
-chk "关机（即使 BCB 待执行）⇒ 不写：开机进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
-bfresh 07; "$D" bcb "$T/misc.img" boot-recovery; sd reboot,recovery
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd 0userrequested
+chk "经框架关机（0userrequested，即使 BCB 待执行）⇒ 不写：开机进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" ota "$T/misc.img" a; sd 0
+chk "经框架关机（0，OTA 装好等着启动）⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd -
+chk "已知限制：reboot -p（直接设 sys.powerctl 关机）无法与重启区分，有待办时按重启写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 07; "$D" bcb "$T/misc.img" boot-recovery; sd -
 chk "外层没有 bit3 ⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = absent ]'
-bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; "$D" bcb "$T/misc.img" boot-recovery; sd reboot,recovery
+bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; "$D" bcb "$T/misc.img" boot-recovery; sd -
 chk "没有 LoaderEntrySelected ⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = absent ]'
-bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; export GK3T_NO_EFIVARFS=1; sd reboot,recovery; unset GK3T_NO_EFIVARFS
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; export GK3T_NO_EFIVARFS=1; sd -; unset GK3T_NO_EFIVARFS
 chk "efivarfs 没挂上 ⇒ 什么都不做、rc=0" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
 
 echo "═ B2b 开机完成：LoaderEntryOneShot 等于 LoaderEntrySelected（gk3boot 为还在验证的开机写下的）时删除"
@@ -487,7 +498,7 @@ echo "═ B2c 开机完成时的删除与关机钩子在 misc 的 flock 下串�
 bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery
 "$D" lockmisc 1500 > "$T/lockout" & LP=$!
 for i in $(seq 100); do grep -q locked "$T/lockout" 2>/dev/null && break; sleep 0.02; done
-t0=$(date +%s%N); sd reboot,recovery; t1=$(date +%s%N); wait $LP
+t0=$(date +%s%N); sd -; t1=$(date +%s%N); wait $LP
 chk "另一进程持锁时关机钩子等它放锁（≥1 s）之后才读写，照常写 gk3-android" '[ "$(cat "$T/lockout")" = locked=1 ] && [ $(( (t1 - t0) / 1000000 )) -ge 1000 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
 bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android
 "$D" lockmisc 1500 > "$T/lockout" & LP=$!

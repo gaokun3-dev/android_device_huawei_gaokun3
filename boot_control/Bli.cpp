@@ -356,14 +356,21 @@ std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& pred
 
 int ShutdownMain() {
     alarm(5);  // 超时5秒强制退出，避免阻塞init关机流程
-    const std::string pc = GetProperty("sys.powerctl", "");
-    if (!StartsWith(pc, "reboot")) {
-        LOG(INFO) << "bli: sys.powerctl=" << pc << ": not a reboot; the next power-on starts the boot manager's default";
+    // init不把sys.powerctl的值写进属性区（system/core/init/property_service.cpp的PropertySet只通知主线程），这里读到的
+    // 总是空串。经框架关机或重启时ShutdownThread先写sys.shutdown.requested：重启为"1"加原因，关机为"0"加原因；直接
+    // 设置sys.powerctl的（adb reboot、reboot命令）没有这个属性，按重启处理。这个属性记的是框架的第一个请求：关机进行
+    // 中又来了重启请求（ShutdownThread的请求字段是静态的，init只执行第一个sys.powerctl）这类少见的竞争下，它可能与
+    // init最终执行的不同，影响只是这一次重启进外层的默认项，或多写一次OneShot。
+    const std::string req = GetProperty("sys.shutdown.requested", "");
+    if (StartsWith(req, "0")) {
+        LOG(INFO) << "bli: sys.shutdown.requested=" << req
+                  << ": power off; the next power-on starts the boot manager's default";
         return 0;
     }
     std::string why;
     if (!RebootNeedsAndroid(&why)) {
-        LOG(INFO) << "bli: sys.powerctl=" << pc << ": nothing in Android is waiting; the boot manager starts its default";
+        LOG(INFO) << "bli: reboot (sys.shutdown.requested=" << req
+                  << "): nothing in Android is waiting; the boot manager starts its default";
         return 0;
     }
     if (!efivars::Mounted()) {
