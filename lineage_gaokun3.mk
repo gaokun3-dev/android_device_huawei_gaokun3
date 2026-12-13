@@ -72,8 +72,8 @@ PRODUCT_BUILD_GENERIC_OTA_PACKAGE := true
 # 内核未启用CONFIG_DM_USER，不能使用compression.mk。
 $(call inherit-product, $(SRC_TARGET_DIR)/product/virtual_ab_ota/launch.mk)
 
-# 自定义boot_control HAL及A/B诊断工具：systemd-boot不读取misc分区，自定义HAL在封装
-# libboot_control的同时将槽位状态镜像至ESP的loader.conf（见boot_control/Android.bp）。
+# 自定义boot_control HAL及A/B诊断工具：选槽沿用libboot_control（bootloader_control留在misc里，由gk3boot读取），
+# 同一进程另外维护gk3boot的GK3记录与ESP上的文件，并读写外层启动管理器的BLI变量（见boot_control/Android.bp）。
 PRODUCT_PACKAGES += \
     android.hardware.boot-service.gaokun3 \
     update_engine \

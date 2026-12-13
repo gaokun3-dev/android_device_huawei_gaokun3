@@ -110,7 +110,8 @@ int BlkFlush(void* ctx) {
     return fsync(*static_cast<int*>(ctx)) == 0 ? 0 : -1;
 }
 
-// 交给Parts（BootEntryNotifier）提醒用户的事件，及其在notify属性里的名字。
+// 导出到notify属性、交给Parts（BootEntryNotifier）提醒用户的事件，及其在属性里的名字。Parts目前只认fallback，
+// 另外三个只出现在它的logcat里，不发通知。
 // 其余事件只记入logcat：wipe_failed/refused_merging/bootloop/noslot已在执行端屏幕展示；recovery_loop在有执行端时
 // 同样展示；bcb_dropped为迁移丢弃的无效旧请求或未识别命令；migrated/bcb_ignored只是记录；10–13是停用的双系统事件。
 const char* NotifyName(uint16_t code) {
