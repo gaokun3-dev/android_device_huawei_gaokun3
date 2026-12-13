@@ -10,6 +10,12 @@ service vendor.boot-gaokun3 /vendor/bin/hw/android.hardware.boot-service.gaokun3
 on property:sys.boot_completed=1
     setprop vendor.gaokun3.boot.done 1
 
+# 本ROM不读persist.vendor.gaokun3.gk3boot，但A/B回滚到的rc.4仍按它工作：off模式下rc.4认不出第一级
+# EFI/gk3boot/gk3boot.efi，会把EFI/gk3boot/下的版本目录全部当作无人引用删掉，第一级从此无版本可加载。
+# 这里把off改回rc.4的默认值action（持久属性加载之后才触发，改写随即落盘）。
+on property:persist.vendor.gaokun3.gk3boot=off
+    setprop persist.vendor.gaokun3.gk3boot action
+
 # 启动管理器请求中转（boot_control/Bli.cpp）：Parts（system_app）仅能设置system_prop，由init按字面值匹配后
 # 在vendor_init中转写至vendor_gaokun3_prop（vendor_init无法展开system_prop）。Parts每次先置none再写目标值，
 # 以保证重复请求仍能触发。共35个值：menu、oneshot_0…oneshot_15、default_0…default_15、default_android、default_clear。
