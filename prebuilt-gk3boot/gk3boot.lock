@@ -1,8 +1,8 @@
 # 随ROM打包的gk3boot发布版本（https://github.com/gaokun3-dev/gk3boot/releases）。
 # crdroid-patches的scripts/fetch-gk3boot.py按此下载gk3boot.efi、gk3boot-stage1.efi与fastboot.img并校验sha256，写入version；
 # commit须与gaokun-android的manifests/local_manifest_gaokun3.xml中bootable/gk3boot的revision相同。更新方法见README.md。
-version=0.4.0-rc.1
-commit=6528811a71041f059f6322ec8bb06663ec6b9387
-gk3boot.efi=91edbb981ae7e57774f30a8323cd7e44aec72876bd7e6685710f94086a356501
-gk3boot-stage1.efi=a57342c2c48975fa052d9f5aedb166c76eec1a6eeed8d3beb9e7ec5130e89431
-fastboot.img=39f5c9d9951806b1d41498cc5f82d03004462d46d009cc9e2f52c2bec1b50331
+version=0.4.0-rc.2
+commit=fac2a4c5d2798f0d69fb0efbff9d976a075e2770
+gk3boot.efi=8106385710961bf917d123123f236b3e0abf754fa003ed0ecc2496951c591d0c
+gk3boot-stage1.efi=70349bf31224d250cda473f12d75906f447cfb4fdd6da96fb2f6e707cbd3f73d
+fastboot.img=ece23438b4f1e03f9e989f329d7e99e1658599b5a2d6af6a3bcbb13053764517
