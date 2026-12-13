@@ -12,13 +12,17 @@
  * 还在验证的开机（扣了tries的新槽、第一级的试启动）由gk3boot在开机一开始写同样的值，开机过程中崩溃时外层仍回到
  * gk3boot；开机完成时BliDropOneShotIfSelf删掉它（下一次重启仍必须交给gk3boot时保留），之后的普通重启进外层的默认项。
  * 删除与关机钩子在misc的flock下串行（LockMiscForOneShot）。
+ * 旧布局迁移后的第一个会话里，systemd-boot记下的LoaderEntrySelected是gk3boot-android-<x>.conf，开机完成时的迁移清理
+ * 把它删了，外层下次开机认不得这个ID、会进默认项。这时BliSelfRemovedIf记下gk3-android.conf在LoaderEntries里的ID，
+ * 回到Android的三处（关机钩子、开机完成时保留的OneShot、default_android）都改用它（AndroidId）。关机钩子是另一个
+ * 进程，所以这个ID还导出为android属性。
  *
  * Parts的请求：Parts写sys.gaokun3.bootreq，rc按字面值转写到vendor.gaokun3.bootentry.request并置ring=1，
  * 请求线程处理后写ack=<请求>:<ok|error:原因>:<pid>-<序号>。重启由Parts执行，这里只写变量。
  *   menu             LoaderConfigTimeoutOneShot=menu-force（下次开机显示外层的菜单、不倒计时）；需要功能位1
  *   oneshot_<i>      LoaderEntryOneShot=entry.<i>（只启动一次）；需要功能位3；Android有待办时拒绝
  *   default_<i>      LoaderEntryDefault=entry.<i>；需要功能位2
- *   default_android  LoaderEntryDefault=LoaderEntrySelected的值；需要功能位2
+ *   default_android  LoaderEntryDefault=LoaderEntrySelected的值（迁移清理删掉了它时为android属性的值）；需要功能位2
  *   default_clear    删除LoaderEntryDefault，默认项由外层自己的配置决定；需要功能位2
  * 错误原因：no-bli、feature、index、android-pending、efivars、unknown-request。
  * Android有待办：BCB的command非空（恢复出厂、进recovery等），或当前槽还没有标记为启动成功（OTA的新槽正在验证），
@@ -59,6 +63,7 @@ using android::base::SetProperty;
 using android::base::StartsWith;
 
 constexpr char kOutPrefix[] = "vendor.gaokun3.bootentry.";
+constexpr char kAndroidProp[] = "vendor.gaokun3.bootentry.android";
 constexpr char kReqProp[] = "vendor.gaokun3.bootentry.request";
 constexpr char kRingProp[] = "vendor.gaokun3.bootentry.ring";
 constexpr size_t kPropMax = 91;     // PROP_VALUE_MAX - 1
@@ -79,6 +84,7 @@ struct State {
     bool efivars = false;  // efivarfs已挂载
     bool bli = false;      // 读到了LoaderEntrySelected
     std::u16string self;
+    std::u16string android;  // 迁移清理删掉了self指的条目时为gk3-android的ID（BliSelfRemovedIf），否则为空
     uint64_t features = 0;
     std::vector<std::u16string> entries;  // 导出的条目（按原顺序，最多16个，跳过超过91字节的ID）
     std::string error;
@@ -110,6 +116,11 @@ std::string Lower(std::string s) {
 // 外层的条目ID不分大小写（systemd-boot读入时转小写）。
 bool SameId(const std::u16string& a, const std::u16string& b) {
     return Lower(Utf8(a)) == Lower(Utf8(b));
+}
+
+// 回到Android时写进变量的条目ID。
+const std::u16string& AndroidId(const State& s) {
+    return s.android.empty() ? s.self : s.android;
 }
 
 // 导出default与default_index：LoaderEntryDefault的值，不存在为空；它在entry.*里的序号，不在为-1。
@@ -275,7 +286,7 @@ std::string Handle(const std::string& req) {
             ok = efivars::WriteString("LoaderEntryDefault", s.entries[index]);
             break;
         case kDefaultAndroid:
-            ok = efivars::WriteString("LoaderEntryDefault", s.self);
+            ok = efivars::WriteString("LoaderEntryDefault", AndroidId(s));
             break;
         case kDefaultClear:
             ok = efivars::Delete("LoaderEntryDefault");
@@ -313,6 +324,23 @@ std::string BliError() {
     return St().error;
 }
 
+void BliSelfRemovedIf(const std::function<bool(const std::string&)>& pred) {
+    auto lk = LockReady();
+    State& s = St();
+    if (!s.bli || !pred(Lower(Utf8(s.self)))) return;
+    for (const auto& id : s.entries) {
+        const std::string l = Lower(Utf8(id));
+        if (l != "gk3-android.conf" && l != "gk3-android") continue;  // systemd-boot与Visor给的ID
+        s.android = id;
+        Out("android", Utf8(id));
+        LOG(INFO) << "bli: the entry of this boot (" << Utf8(s.self)
+                  << ") belonged to the old boot layout and is gone; returning to Android uses " << Utf8(id);
+        return;
+    }
+    LOG(WARNING) << "bli: the entry of this boot (" << Utf8(s.self)
+                 << ") belonged to the old boot layout and is gone, but the boot manager lists no gk3-android entry";
+}
+
 std::string BliDropOneShotIfSelf() {
     auto lk = LockReady();
     State& s = St();
@@ -325,11 +353,22 @@ std::string BliDropOneShotIfSelf() {
         LOG(INFO) << "bli: boot completed; LoaderEntryOneShot=" << Utf8(o) << " is for another entry, keeping it";
         return "";
     }
-    // 这时下一次重启仍必须交给gk3boot（关机已开始、init写好了BCB，或开机完成前装好了OTA）：保留，同关机钩子
+    // 这时下一次重启仍必须交给gk3boot（关机已开始、init写好了BCB，或开机完成前装好了OTA）：保留，同关机钩子；
+    // 迁移清理刚删掉了它指的条目时改写成gk3-android
     std::string why;
     if (RebootNeedsAndroid(&why)) {
-        LOG(INFO) << "bli: boot completed, but " << why << "; keeping LoaderEntryOneShot=" << Utf8(o);
-        return "";
+        if (SameId(o, AndroidId(s))) {
+            LOG(INFO) << "bli: boot completed, but " << why << "; keeping LoaderEntryOneShot=" << Utf8(o);
+            return "";
+        }
+        if (efivars::WriteString("LoaderEntryOneShot", AndroidId(s))) {
+            LOG(INFO) << "bli: boot completed, but " << why << "; LoaderEntryOneShot " << Utf8(o) << " -> "
+                      << Utf8(AndroidId(s));
+            return "";
+        }
+        LOG(ERROR) << "bli: boot completed, but " << why << "; LoaderEntryOneShot=" << Utf8(o)
+                   << " could not be rewritten";
+        return "efivars";
     }
     // gk3boot写下的（这次开机还在验证），开机已经完成：之后的普通重启进外层的默认项
     if (efivars::Delete("LoaderEntryOneShot")) {
@@ -390,8 +429,11 @@ int ShutdownMain() {
         LOG(INFO) << "bli: reboot: " << why << "; LoaderEntryOneShot=" << Utf8(oneshot) << " is already set, keeping it";
         return 0;
     }
-    if (efivars::WriteString("LoaderEntryOneShot", self))
-        LOG(INFO) << "bli: reboot: " << why << "; LoaderEntryOneShot=" << Utf8(self) << ", the reboot returns to Android";
+    const std::string android = GetProperty(kAndroidProp, "");  // 见文件头：迁移清理删掉了self指的条目
+    const std::u16string target = android.empty() ? self : efivars::FromAscii(android);
+    if (efivars::WriteString("LoaderEntryOneShot", target))
+        LOG(INFO) << "bli: reboot: " << why << "; LoaderEntryOneShot=" << Utf8(target)
+                  << ", the reboot returns to Android";
     else
         LOG(ERROR) << "bli: reboot: " << why << ", but LoaderEntryOneShot could not be written; the boot manager starts "
                    << "its default";

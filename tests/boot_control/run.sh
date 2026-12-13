@@ -22,7 +22,8 @@
 # M：从旧布局迁移之后的清理（loader.conf 只删我们的 default 行且其余字节不变、先于删条目；旧条目、直连条目（linux 行
 #    改过的保留）、救援与 recovery 条目、ESP 副本、空的 <mid>/、旧布局的 LoaderEntryDefault），gk3-android.conf 缺失或
 #    不能经第一级启动时不清理（判定用例在 android-entry-cases.sh，与 postinstall 的测试共用），清理之后同一次开机回收旧版本目录。
-# B：启动管理器变量：开机不写 OneShot、重启时只在必须交给 gk3boot（BCB 待执行、当前槽未标成功、下次开机启动另一槽）时写、五类请求、android-pending（BCB 非空、当前槽未标成功）、
+# B：启动管理器变量：开机不写 OneShot、重启时只在必须交给 gk3boot（BCB 待执行、当前槽未标成功、下次开机启动另一槽）时写、
+#    迁移清理删掉了这次开机的条目时回到 Android 改用 gk3-android、五类请求、android-pending（BCB 非空、当前槽未标成功）、
 #    no-bli、缺功能位、序号越界、immutable 桩被调用、超过 91 字节的 ID 跳过、不认识的请求、写失败与 efivarfs 没挂上。
 # P：属性导出（HAL 启动后与开机完成后），rc 的 35 个触发器与 on shutdown。
 # V：EfiVars（efivarfs 上的变量读写）。E：另编一个小程序测找 ESP 的规则（真的 EspSlot.cpp，块设备换成目录、
@@ -452,7 +453,8 @@ echo "═ B2 重启（--gk3-shutdown）：BCB 待执行、当前槽未标成功�
 # 关机钩子按 sys.shutdown.requested 区分关机与重启（init 不把 sys.powerctl 写进属性区，钩子读到的总是空串）：
 # 经框架时 ShutdownThread 写 "1"+原因（重启）或 "0"+原因（关机）；adb reboot、reboot 命令直接设 sys.powerctl，没有这个属性。
 # sd <sys.shutdown.requested 的值>，"-" 表示不设（直接设 sys.powerctl 的情形）。与真机一样，属性里没有 sys.powerctl。
-sd() { { [ "$1" = - ] || printf 'sys.shutdown.requested=%s\n' "$1"; printf 'ro.boot.slot_suffix=_b\n'; } > "$T/props"; OUT=$(GK3T_PROPS="$T/props" "$D" shutdown 2>>"$T/log"); }
+# 其后的参数是另加的属性（属性=值）。
+sd() { { [ "$1" = - ] || printf 'sys.shutdown.requested=%s\n' "$1"; printf 'ro.boot.slot_suffix=_b\n'; shift; [ $# = 0 ] || printf '%s\n' "$@"; } > "$T/props"; OUT=$(GK3T_PROPS="$T/props" "$D" shutdown 2>>"$T/log"); }
 bfresh 7f; sd 1
 chk "经框架的普通重启（没有待办）⇒ 不写、rc=0：进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
 bfresh 7f; sd -
@@ -505,6 +507,29 @@ bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android
 for i in $(seq 100); do grep -q locked "$T/lockout" 2>/dev/null && break; sleep 0.02; done
 t0=$(date +%s%N); boot V0 V0 0 b; t1=$(date +%s%N); wait $LP
 chk "另一进程持锁时开机完成线程等它放锁（≥1 s）之后才删除" '[ $(( (t1 - t0) / 1000000 )) -ge 1000 ] && [ "$(efhex LoaderEntryOneShot)" = absent ] && [ -z "$(p error)" ]'
+
+echo "═ B2d 迁移后的第一次开机：systemd-boot 选的 gk3boot-android-b.conf 被开机完成时的清理删掉 ⇒ 回到 Android 改用 gk3-android.conf"
+mold() {   # mold <b 槽已标成功 0|1>：mfresh 再加上 systemd-boot 写的变量（OneShot 是 gk3boot 为这次开机写下的 gk3boot-android-b.conf）
+    mfresh; "$D" bcab "$T/misc.img" b "$1"
+    "$D" efv-set LoaderEntrySelected 6 gk3boot-android-b.conf
+    "$D" efv-set LoaderEntries 6 gk3-android.conf gk3boot-android-a.conf gk3boot-android-b.conf auto-windows
+    "$D" efv-set-u64 LoaderFeatures 7f
+}
+mold 0; boot $S1 V1 1 b
+chk "新槽还在验证（下一次重启仍要交给 gk3boot）⇒ 条目删了、OneShot 改写成 gk3-android.conf、导出 android、error 空" '[ ! -e "$TE/gk3boot-android-b.conf" ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android.conf)" ] && [ "$(p android)" = gk3-android.conf ] && [ -z "$(p error)" ]'
+mold 1; boot $S1 V1 1 b; A=$(p android)
+chk "新槽已标成功 ⇒ OneShot 照常删除" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$A" = gk3-android.conf ]'
+"$D" bcb "$T/misc.img" boot-recovery; sd - "vendor.gaokun3.bootentry.android=$A"
+chk "同一次开机里 adb reboot recovery ⇒ 关机钩子写 gk3-android.conf" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android.conf)" ]'
+mold 1; export GK3T_REQUEST=default_android; boot $S1 V1 1 b; unset GK3T_REQUEST
+chk "同一次开机里 default_android ⇒ LoaderEntryDefault = gk3-android.conf" '[[ "$(ack)" =~ ^default_android:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var gk3-android.conf)" ]'
+mold 0; "$D" efv-set LoaderEntrySelected 6 gk3boot-android-b; "$D" efv-set LoaderEntries 6 gk3-android gk3boot-android-b
+"$D" efv-set LoaderEntryOneShot 7 gk3boot-android-b; boot $S1 V1 1 b
+chk "Visor 给的 ID（不带 .conf）⇒ 改用 gk3-android" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ "$(p android)" = gk3-android ]'
+mold 0; "$D" efv-set LoaderEntries 6 gk3boot-android-b.conf auto-windows; boot $S1 V1 1 b
+chk "LoaderEntries 里没有 gk3-android ⇒ 不改、记警告" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3boot-android-b.conf)" ] && [ "$(p android)" = "<unset>" ] && grep -q "lists no gk3-android entry" "$T/log"'
+mold 0; rm "$TE/gk3-android.conf"; boot $S1 V1 1 b
+chk "没有清理（gk3-android.conf 不在）⇒ 条目还在，不改" '[ -f "$TE/gk3boot-android-b.conf" ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3boot-android-b.conf)" ] && [ "$(p android)" = "<unset>" ]'
 
 echo "═ B3 五类请求：ack = <请求>:ok:<pid>-<序号>；写的变量一律 NV|BS|RT，写完置回 immutable"
 bfresh 7f
