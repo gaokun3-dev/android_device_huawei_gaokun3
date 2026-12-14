@@ -99,6 +99,20 @@
     -->
     <integer name="config_ntpTimeout">2000</integer>
 
+    <!--
+      开机完成之前，PowerManagerService把亮度固定为默认亮度。设为UEFI点亮面板时
+      的背光（两种面板的初始化序列都以51 04 FF结束，即0x04ff/4095，换算见
+      display_port_0.xml）；内核接管面板时也以同一值启用背光（linux-patches的
+      flavors/android/patches/drm/0044）时，开机过程中背光不变，开机完成后才切换到
+      用户设置的亮度。
+      PowerManagerService只在最小、最大、默认三项浮点值都给出时才使用浮点配置，
+      所以最小和最大照写整数配置config_screenBrightnessSettingMinimum/Maximum（10、
+      255）换算出的值9/254、1.0。
+    -->
+    <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.035433072</item>
+    <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">1.0</item>
+    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.2872</item>
+
     <!-- Automatic brightness, from the tcs3701 ambient light sensor the sensors
          HAL offers (sensors-hal/README.md). No nits mapping is configured, so
          the framework uses its simple strategy: the lux points below (0 is

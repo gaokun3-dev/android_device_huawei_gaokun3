@@ -18,9 +18,11 @@
             <nits>320.0</nits>
         </point>
     </screenBrightnessMap>
-    <!-- Brightness 0..1 spans the backlight range from its minimum up, so this
-         is backlight 0.398, the framework default. -->
-    <screenBrightnessDefault>0.3755</screenBrightnessDefault>
+    <!-- 亮度0..1对应背光从最小值（config_screenBrightnessSettingMinimumFloat，
+         0.0354）到满值：背光 = 0.0354 + 0.9646 × 亮度。HWC写入背光时截断取整，
+         所以0.2872是背光0x04ff/4095（1279.5取整）：与UEFI点亮面板时相同，也是
+         开机期间保持的亮度（framework overlay的config_screenBrightnessSettingDefaultFloat）。 -->
+    <screenBrightnessDefault>0.2872</screenBrightnessDefault>
     <!-- Brightness cap under heat, after Windows. Its thermal zones on
          sys_therm2-4 (the GPU-only one on sys_therm3 included) list the panel
          next to the CPUs and the GPU, so passive cooling there lowers the
