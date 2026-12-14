@@ -1,18 +1,16 @@
 /*
- * 启动选项页（参见gk3boot仓库README.md）。
+ * 启动选项页。
  *
- * 各选项的显示条件由boot_control HAL（boot_control/Gk3Boot.cpp）开机后导出的属性决定：
- * - “重启到Windows”（vendor.gaokun3.bootentry.windows=1，ESP存在EFI/Microsoft/Boot/bootmgfw.efi）：
- *   请求next_windows写入misc的GK3记录，收到回执后普通重启；由下次启动的gk3boot写入
- *   LoaderEntryOneShot并复位（会出现两次开机画面），Android侧不直接访问efivarfs。
- * - “开机默认进入”（条件同上）：请求default_windows或default_android，下次启动时由gk3boot
- *   改写LoaderEntryDefault。当前值优先取待生效项（.default_pending），否则取缓存项（.default）。
- * - “重启到引导菜单”（vendor.gaokun3.bootentry.menu=1，经入口启动且分派与引导菜单可用）：
- *   调用标准reboot("bootloader")，由init写入bootonce-bootloader进入引导菜单。
+ * 本页还没有跟着新的boot_control HAL移植，目前不会显示：它实现的是旧协议 —— 按HAL导出的
+ * vendor.gaokun3.bootentry.windows、.menu、.default_pending决定显示哪些项，发next_windows、default_windows、
+ * default_android请求，由gk3boot在下次开机时改写LoaderEntryOneShot、LoaderEntryDefault。现在的HAL
+ * （boot_control/Bli.cpp）不再导出windows、menu、default_pending，rc也只转发menu、oneshot_<i>、default_<i>、
+ * default_android、default_clear，所以anyAvailable()总是false，BootEntryNotifier让本页保持停用。
+ * 移植要改成以bli、menu_ok、oneshot_ok、default_ok与entry.<i>为准（协议见Bli.cpp文件头）。
  *
- * 跨分区通信：本应用属于system_app（coredomain），不能写vendor属性，因此写入system_prop的
+ * 跨分区通信（新旧协议相同）：本应用属于system_app（coredomain），不能写vendor属性，因此写入system_prop的
  * sys.gaokun3.bootreq，经HAL的rc由vendor_init转发至vendor.gaokun3.bootentry.request并触发ring；
- * HAL通过vendor.gaokun3.bootentry.ack返回“<请求>:<ok|error:原因>:<序号>”。每次请求前先置为
+ * HAL通过vendor.gaokun3.bootentry.ack返回“<请求>:<ok|error:原因>:<pid>-<序号>”。每次请求前先置为
  * none，确保连续发起相同请求时仍能触发init属性条件。
  * 页面本身在manifest中默认停用，由BootEntryNotifier根据上述属性动态启用或停用。
  */

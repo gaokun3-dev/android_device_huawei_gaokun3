@@ -6,6 +6,7 @@
 //   driver recver <file> <n>                              把记录的版本号改成 n 并重新封签（以后的格式）
 //   driver dump <file>                                    打印 GK3 记录（含版本块与事件）
 //   driver run                                            起线程、设触发属性、等 done，打印导出的属性（属性来自 GK3T_PROPS）
+//                                                         有 GK3T_REQUEST=<req> 时 done 之后在同一进程里发这个请求
 //   driver bli                                            只起启动管理器变量的线程，等 bli 导出后打印属性
 //   driver request <req>                                  像 rc 那样设 request + ring=1，等 ack 并打印
 //   driver shutdown                                       ShutdownMain()（sys.shutdown.requested 来自 GK3T_PROPS）
@@ -130,7 +131,8 @@ static void PrintBli() {
     auto get = [](const std::string& k) {
         return android::base::GetProperty("vendor.gaokun3.bootentry." + k, "<unset>");
     };
-    for (const char* k : {"bli", "self", "entries", "menu_ok", "oneshot_ok", "default_ok", "default", "default_index"})
+    for (const char* k :
+         {"bli", "self", "android", "entries", "menu_ok", "oneshot_ok", "default_ok", "default", "default_index"})
         printf("bootentry.%s=%s\n", k, get(k).c_str());
     for (int i = 0; i < 17; i++) {
         std::string v = get("entry." + std::to_string(i));
@@ -382,6 +384,13 @@ int main(int argc, char** argv) {
         android::base::SetProperty("vendor.gaokun3.boot.done", "1");
         for (int i = 0; i < 500 && android::base::GetProperty("vendor.gaokun3.bootentry.done", "").empty(); i++)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (const char* rq = getenv("GK3T_REQUEST")) {
+            android::base::SetProperty("vendor.gaokun3.bootentry.request", rq);
+            android::base::SetProperty("vendor.gaokun3.bootentry.ring", "1");
+            for (int i = 0; i < 500 && android::base::GetProperty("vendor.gaokun3.bootentry.ack", "").empty(); i++)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            printf("ack=%s\n", android::base::GetProperty("vendor.gaokun3.bootentry.ack", "<none>").c_str());
+        }
         for (const char* k : {"version", "stage1", "event", "notify", "streak", "executor", "error", "done",
                               "via", "mode", "bypassed", "windows", "default_pending", "menu"})
             printf("bootentry.%s=%s\n", k,

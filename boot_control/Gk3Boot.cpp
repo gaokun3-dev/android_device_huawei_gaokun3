@@ -110,7 +110,8 @@ int BlkFlush(void* ctx) {
     return fsync(*static_cast<int*>(ctx)) == 0 ? 0 : -1;
 }
 
-// 交给Parts（BootEntryNotifier）提醒用户的事件，及其在notify属性里的名字。
+// 导出到notify属性、交给Parts（BootEntryNotifier）提醒用户的事件，及其在属性里的名字。Parts目前只认fallback，
+// 另外三个只出现在它的logcat里，不发通知。
 // 其余事件只记入logcat：wipe_failed/refused_merging/bootloop/noslot已在执行端屏幕展示；recovery_loop在有执行端时
 // 同样展示；bcb_dropped为迁移丢弃的无效旧请求或未识别命令；migrated/bcb_ignored只是记录；10–13是停用的双系统事件。
 const char* NotifyName(uint16_t code) {
@@ -793,6 +794,7 @@ EspResult EspWork(const BootInfo& bi, const gk3_s2rec& b) {
 
 // 迁移清理第6步：旧布局特有的LoaderEntryDefault值（指向旧的入口、上一版或直连条目，id已转小写）删除；
 // LoaderEntryOneShot不动（开机完成时另由BliDropOneShotIfSelf处理，外层下次开机读到即删除）。
+// LoaderEntrySelected是这样的值时，它指的条目刚被清理掉，回到Android改用gk3-android（BliSelfRemovedIf）。
 bool OldDefault(const std::string& id) {
     std::string mid;
     char slot;
@@ -825,7 +827,10 @@ void Worker() {
     if (rec.ok && rec.valid) {
         esp = EspWork(bi, rec.s2);
         AddError(&err, esp.error);
-        if (esp.cleaned) AddError(&err, BliDropDefaultIf(OldDefault));
+        if (esp.cleaned) {
+            AddError(&err, BliDropDefaultIf(OldDefault));
+            BliSelfRemovedIf(OldDefault);
+        }
     }
     AddError(&err, BliDropOneShotIfSelf());
     AddError(&err, BliError());
