@@ -4,15 +4,18 @@
  * 读取boot_control HAL（boot_control/Gk3Boot.cpp）在开机完成后导出的vendor.gaokun3.bootentry.*
  * 属性（vendor_gaokun3_prop，sepolicy允许system_app读取）：
  * - .done：本次开机令牌，由HAL最后写入，非空表示其余属性均已就绪。
- * - .notify：逗号分隔的待通知事件（fallback/intent_dropped/default_reset/loader_replaced），
- *   HAL从事件环提取未通知项并随即标记已通知；未识别事件仅保留在logcat中，不发送通知。
- * - .bypassed：为1表示启动入口已部署，但本次开机未经过该入口。
+ * - .notify：逗号分隔的待通知事件，HAL从事件环提取未通知项并随即标记已通知。现在的HAL报fallback、boot_corrupt、
+ *   gk3boot_rollback与gk3boot_fallback（Gk3Boot.cpp的NotifyName）；本服务只为fallback发通知，其余三个还没有
+ *   通知文案，与未识别的事件一样只留在logcat中。
+ * 下面处理的intent_dropped、default_reset、loader_replaced与.bypassed是旧HAL的事件与属性，现在的HAL不再导出，
+ * 这些分支不会再走到，随本服务与BootOptionsActivity跟着新HAL移植时一并整理。
  *
  * 轮询策略：HAL仅在sys.boot_completed=1后执行一次，且SystemProperties回调不响应vendor侧
  * setprop（见UsbPortNotifier），因此开机后每2秒轮询.done（最长10分钟），完成后即自行退出。
  * 去重存储：已处理令牌保存在设备加密存储（createDeviceProtectedStorageContext）中，以便在
  * 锁屏解锁前（LOCKED_BOOT_COMPLETED）即可读写，并防止服务重启或BOOT_COMPLETED再次触发时重复通知。
- * 此外，本服务根据vendor.gaokun3.bootentry.windows与.menu控制BootOptionsActivity的启用状态。
+ * 此外，本服务按BootOptionsActivity.anyAvailable()启用或停用该页；它仍按旧HAL的vendor.gaokun3.bootentry.windows与
+ * .menu判断，现在的HAL不导出这两个属性，所以该页保持停用（见BootOptionsActivity文件头）。
  */
 package com.huawei.gaokun3.parts;
 
