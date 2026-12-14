@@ -194,14 +194,14 @@ TARGET_KERNEL_SOURCE :=
 -include vendor/gapps/arm64/BoardConfigVendor.mk
 include vendor/huawei/gaokun3/BoardConfigVendor.mk
 
-# 开机动画：在crDroid原版动画前加入一段过渡，衔接固件启动画面。固件的HUAWEI标志（与ACPI BGRT同位置）闪烁6次，
-# 从第2次起缩小至0.95倍，再以CRT关机效果收成屏幕中心的光点，随后crDroid的机器人从该点出现。
+# 开机动画：在crDroid原版动画前加入一段过渡，衔接固件启动画面。首帧是固件的HUAWEI标志（与ACPI BGRT同位置），
+# 0.5秒内按先慢后快的曲线缩小至消失，随后crDroid的机器人从屏幕中心出现。
 # 画布2560x1600，各段以trim.txt定位；crDroid部分取自vendor/addons的bootanimation_1080.tar（17.0分支），
 # crDroid更新开机动画后，本文件中的这部分不会随之更新。
 # BoardConfigSoong.mk把本变量交给vendor/addons的gen-bootanimation.zip，由它直接复制本文件，不再由crDroid的帧生成。
 # 该规则没有把本文件声明为输入，保留out/的增量构建不会因文件内容变化而重新复制：更换动画时请改用新的文件名，
 # 或删除out/soong/.intermediates/vendor/addons/prebuilt/bootanimation/。
-TARGET_BOOTANIMATION := device/huawei/gaokun3/bootanimation/bootanimation.zip
+TARGET_BOOTANIMATION := device/huawei/gaokun3/bootanimation/bootanimation-shrink.zip
 
 include vendor/lineage/config/BoardConfigLineage.mk
 
