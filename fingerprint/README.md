@@ -3,8 +3,8 @@
 面向gaokun3的crDroid 17.0（Android 17）AIDL fingerprint V4服务：录入（每指16次）、认证、
 接触检测、枚举、删除、取消和用户切换，最多5根手指。取图经内核的fpcmd驱动和厂商TA，
 解码、匹配和模板存储都在HAL里。FocalTech FTE7001和Goodix GDIX5125共用一个镜像，
-型号在运行时判断。构建、部署和实机检查的经过见
-[实机记录](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/crdroid-fingerprint-machine-check-2026-11-01.md)。
+型号在运行时判断。实机验证得出的协议细节与行为见
+[设计文档](https://github.com/gaokun3-dev/gaokun-android/blob/dev/docs/dev/fingerprint-driver-design.md)“实机验证”一节。
 
 ## 能力边界
 
