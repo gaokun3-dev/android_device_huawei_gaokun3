@@ -222,13 +222,15 @@ fresh V0 V2 V3; cur V0; trialf V2 b 9999999999999999; rec cur=V0 req=12341234123
 boot $S1 V0 0 b
 chk "登记文件在、V2 保留、V3 回收" '[ -f "$GD/trial" ] && [ "$(gls)" = "V0 V2 current gk3boot.efi trial " ]'
 
-echo "═ 用户条目引用的版本目录（反斜杠、大写、行首空白）不回收；log/ probe/ 等保留名、不合规的名字与文件都不碰"
-fresh V0 V7 V8 V9; cur V0; rec cur=V0
+echo "═ 用户条目引用的版本目录（反斜杠、大写、行首空白、相对路径、/./）不回收；log/ probe/ 等保留名、不合规的名字与文件都不碰"
+fresh V0 V7 V8 V9 V11 V12; cur V0; rec cur=V0
 printf 'title test\nefi /EFI/gk3boot/V7/gk3boot.efi\n' > "$TE/my-v7.conf"
 printf 'title test\n  efi   \\EFI\\GK3BOOT\\v8\\gk3boot.efi\n' > "$TE/my-v8.conf"
+printf 'title test\nefi EFI/gk3boot/V11/gk3boot.efi\n' > "$TE/my-v11.conf"
+printf 'title test\nefi /EFI/gk3boot/./V12/gk3boot.efi\n' > "$TE/my-v12.conf"
 mkdir -p "$GD/log" "$GD/probe" "$GD/bad name" "$GD/x.new"; echo l > "$GD/log/boot-0.txt"; echo x > "$GD/V10"; echo n > "$GD/current.new"
 boot $S1 V0 0 a
-chk "V7、V8 保留，V9 回收" '[ -d "$GD/V7" ] && [ -d "$GD/V8" ] && [ ! -e "$GD/V9" ]'
+chk "V7、V8、V11、V12 保留，V9 回收" '[ -d "$GD/V7" ] && [ -d "$GD/V8" ] && [ -d "$GD/V11" ] && [ -d "$GD/V12" ] && [ ! -e "$GD/V9" ]'
 chk "log/、probe/、bad name/、x.new/、文件 V10 与 current.new 都在" '[ -f "$GD/log/boot-0.txt" ] && [ -d "$GD/probe" ] && [ -d "$GD/bad name" ] && [ -d "$GD/x.new" ] && [ -f "$GD/V10" ] && [ -f "$GD/current.new" ]'
 
 echo "═ 不只第一个 efi 行：条目里任何地方出现 /EFI/gk3boot/<ver>/ 都保留（外层取的行不同）；没有条目提到的照常回收"
@@ -431,6 +433,12 @@ boot $S1 V1 1 b
 chk "反斜杠写法的直连条目保留、b 的直连条目删除，日志记下保留的原因" '[ -f "$TE/$MID-android-a.conf" ] && [ ! -e "$TE/$MID-android-b.conf" ] && grep -q "keeping $MID-android-a.conf" "$T/log"'
 chk "/$MID/android/ 保留（slot_a 的内核在），没人用的 /$MID/rescue/ 照样删除" '[ -f "$T/esp/$MID/android/slot_a/Image" ] && [ ! -e "$T/esp/$MID/rescue" ] && grep -q "keeping /$MID/android/: an entry still uses it" "$T/log"'
 chk "其余清理照做：0.3.0 回收、error 空" '[ "$(gls)" = "V1 current gk3boot.efi " ] && [ ! -e "$TE/gk3boot-android-a.conf" ] && [ -z "$(p error)" ]'
+
+echo "═ 用户自己的条目用相对路径与 /./ 引用 /$MID/rescue/ ⇒ rescue/ 保留，没人用的 /$MID/android/ 照样删除"
+mfresh
+printf 'title my rescue\nlinux %s/./rescue/initrd\n' $MID > "$TE/my-rescue.conf"
+boot $S1 V1 1 b
+chk "/$MID/rescue/ 保留、/$MID/android/ 删除，用户条目还在" '[ -d "$T/esp/$MID/rescue" ] && [ ! -e "$T/esp/$MID/android" ] && [ -f "$TE/my-rescue.conf" ]'
 
 # ── 启动管理器变量；属性导出与 rc 触发器 ──
 EVF=$T/efivars; GUID=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f

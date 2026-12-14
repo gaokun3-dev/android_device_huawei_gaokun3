@@ -591,17 +591,28 @@ std::set<std::string> OldEntries(bool log) {
 // 地方出现这个路径都算，不按键解析。外层取哪一行各不相同（同一个键出现多次时systemd-boot用最后一个efi或linux行，Visor用
 // 第一个、uki行算作efi行；systemd-boot还把CR当作换行、去掉值两端的引号），多算只会多保留一个目录。反斜杠按斜杠算、连续的
 // 斜杠算一个（systemd-boot的convert_efi_path：路径写成\<mid>\android\slot_a\Image或//EFI//gk3boot//<ver>//gk3boot.efi
-// 也能启动，OldEntries把前一种直连条目当作用户改过的保留下来，它用的目录也要留着），不分大小写（vfat）。
+// 也能启动，OldEntries把前一种直连条目当作用户改过的保留下来，它用的目录也要留着），"/./"算一个斜杠，不带开头的斜杠也算
+// （systemd-boot与Visor都按ESP的根目录打开相对路径），不分大小写（vfat）。判断与安装器的gk3w_entry_refs_path相同。
 bool Referenced(const std::set<std::string>& doomed, const std::string& esp_dir) {
-    const std::string needle = Lower(esp_dir);
+    // 不带开头的斜杠比：相对路径也认，以斜杠开头的照样包含在内
+    const std::string needle = Lower(esp_dir.size() > 1 && esp_dir[0] == '/' ? esp_dir.substr(1) : esp_dir);
     for (const auto& n : ListDir(EntriesDir())) {
         if (!EndsWith(n, ".conf") || doomed.count(n)) continue;
         std::string content;
         if (!android::base::ReadFileToString(EntriesDir() + "/" + n, &content)) continue;
-        std::replace(content.begin(), content.end(), '\\', '/');
-        content.erase(std::unique(content.begin(), content.end(), [](char a, char b) { return a == '/' && b == '/'; }),
-                      content.end());
-        if (Lower(content).find(needle) != std::string::npos) return true;
+        // 单遍规整（同安装器的gk3w_entry_refs_path）：反斜杠换成斜杠，连续的斜杠只留一个，"/./"只留一个斜杠
+        std::string norm;
+        norm.reserve(content.size());
+        for (char ch : content) {
+            if (ch == '\\') ch = '/';
+            if (ch == '/' && !norm.empty() && norm.back() == '/') continue;
+            if (ch == '/' && norm.size() >= 2 && norm.back() == '.' && norm[norm.size() - 2] == '/') {
+                norm.pop_back();
+                continue;
+            }
+            norm.push_back(ch);
+        }
+        if (Lower(norm).find(needle) != std::string::npos) return true;
     }
     return false;
 }
