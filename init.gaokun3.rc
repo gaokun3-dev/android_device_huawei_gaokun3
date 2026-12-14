@@ -106,6 +106,8 @@ service gaokun3_rprockick /vendor/bin/gaokun3-rproc-kick.sh
 on property:sys.boot_completed=1
     start gaokun3_rprockick
     start gaokun3_wifiwake
+    # 开机动画结束后启用面板出厂校色，见文件末尾on init处的说明。
+    write /sys/module/msm/parameters/panel_calibration 1
     # Power HAL在此之前已注册服务，收到的提示先排队；开机完成后才启动节点写入线程和温控监听，
     # 按powerhint.json的ResetOnInit写入各节点的默认值，排队中未到期的提示随后生效。
     # ADPF会话不受这个属性影响。做法同Pixel的init.gs101.rc。
@@ -116,3 +118,15 @@ on property:sys.boot_completed=1
 # 命令行未传参时setprop失败且无副作用。
 on post-fs-data
     setprop debug.mesa.tu.debug ${ro.boot.tu_debug}
+
+# 开机动画期间不启用面板出厂校色（msm.panel_calibration，DSPP 3D LUT）。固件点亮的画面不经过校色。
+# 内核在首次模式设置时接管固件的显示通路时（linux-patches的flavors/android/patches/drm/0039–0044，
+# 需msm.fw_handoff=2），开机动画也不经过校色，交接前后颜色一致；其他内核在首次模式设置时重新点亮
+# 面板，开机动画同样以面板原生颜色显示。内核每次提交都按这个参数选择是否启用校色，on init时关闭
+# 可赶在HWC的第一次提交之前。开机完成时再启用（见上面的sys.boot_completed=1）：它在开机动画进程
+# 退出后约0.2秒置位，这时亮度正从开机亮度渐变到用户设置，色温的变化与之同时发生。init.svc.bootanim
+# 对vendor_init不可读，不能用作触发条件；service.bootanim.exit在系统请求结束动画时置位，此后动画
+# 还要播完必须播完的段落，用它启用太早。Recovery不加载本文件，不受影响。由于开机完成时会写入1，
+# 启动参数msm.panel_calibration=0只到开机完成为止，见docs/dev/display-color.md。
+on init
+    write /sys/module/msm/parameters/panel_calibration 0
