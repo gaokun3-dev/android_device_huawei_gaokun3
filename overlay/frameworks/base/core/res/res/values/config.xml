@@ -7,19 +7,19 @@
 <resources>
 
     <!--
-      Render at 120 Hz instead of 60.
+      刷新率默认120 Hz。AOSP的config_defaultRefreshRate为60，会把调度上限压在60 Hz，
+      仅靠Settings.System.peak_refresh_rate不能越过它。crDroid没有空闲降频，也不按内容
+      自动切换，所以平时一直是120 Hz，应用请求更低的帧率时才降下来。
 
-      The panel is already running in its 120 Hz hardware mode (vsync period
-      8.33 ms), but AOSP's config_defaultRefreshRate=60
-      (frameworks/base/core/res/res/values/config.xml) caps the scheduler at
-      60 Hz; Settings.System.peak_refresh_rate alone does not override the base
-      refresh rate.
-
-      Pinned directly rather than switching dynamically between 60 Hz and
-      120 Hz because the two modes are in different mode groups (group=2 vs
-      group=1), requiring a non-seamless modeset.
+      config_defaultPeakRefreshRate是“流畅画面”开关（Settings的config_show_smooth_display，
+      见overlay/packages/apps/Settings）在用户未设置时的状态：设为120，开关显示为打开。
+      Settings拿它与所有显示器中最高的刷新率比较，接有高于120 Hz的外接显示器时仍显示为关闭。
+      关闭开关时peak_refresh_rate写为60，内屏最高60 Hz（min_refresh_rate不高于60时）；
+      打开时写为Infinity，最高120 Hz。60与120 Hz只差垂直前沿，内核不经模式设置就能切换
+      （linux-patches的flavors/android/patches/drm/0035–0038），切换时没有黑屏。
     -->
     <integer name="config_defaultRefreshRate">120</integer>
+    <integer name="config_defaultPeakRefreshRate">120</integer>
 
     <!--
       Take headset jack insertion from an input device rather than from

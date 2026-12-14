@@ -14,4 +14,12 @@
     <integer name="face_preview_width">480</integer>
     <integer name="face_preview_height">480</integer>
 
+    <!--
+      在“显示”中显示“流畅画面”开关（AOSP默认隐藏）：关闭时内屏最高60 Hz，打开时最高120 Hz。
+      开关在用户未设置时的状态取框架的config_defaultPeakRefreshRate，见
+      overlay/frameworks/base/core/res/res/values/config.xml。
+      同一配置也会显示开发者选项中的“强制使用峰值刷新频率”（写入min_refresh_rate）。
+    -->
+    <bool name="config_show_smooth_display">true</bool>
+
 </resources>
