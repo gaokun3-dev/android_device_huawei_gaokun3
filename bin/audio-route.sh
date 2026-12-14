@@ -118,7 +118,7 @@ log -t audioroute "耳机麦路由已应用（PCM2 / TX）"
 # 序列对应上游UCM的codecs/qcom-lpass/va-macro/DMIC0EnableSeq.conf与DMIC1EnableSeq.conf。
 # 必须接通MultiMedia4 Mixer与VA DMIC通路以构成完整DAPM路径，否则PCM 3无法打开。
 # 注：PCM 2与PCM 3采集设备均仅支持双声道（channels min=2 max=2），单声道参数会被hw_params拒绝。
-# VA_DECn Volume刻度为v-84 dB，112=+28dB；依赖linux-patches:patches/dts/0022抑制4.8MHz时钟下的脉冲噪声。
+# VA_DECn Volume刻度为v-84 dB，112=+28dB；依赖linux-patches:patches/dts/0021抑制4.8MHz时钟下的脉冲噪声。
 set -- \
     "MultiMedia4 Mixer VA_CODEC_DMA_TX_0" 1 \
     "VA DEC0 MUX" VA_DMIC \

@@ -15,7 +15,7 @@
 | `qca/wcnhpbtfw21.tlv`<br>`qca/wcnhpnv21g.bin` | WCN6855蓝牙固件 | `linux-firmware` ≥ 20241210 |
 | `ath11k/WCN6855/hw2.0/{amss,board-2,m3,regdb}.bin` | WCN6855 Wi-Fi固件（`board-2.bin`需补充板级数据名称，见下文） | `linux-firmware` ≥ 20241210 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn`<br>`qccdsp8280.mbn`<br>`qcslpi8280.mbn` | ADSP / CDSP / SLPI远端处理器固件 | 华为Windows驱动包 |
-| `qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin` | Audioreach声卡拓扑（vendor仓库中的文件已用`micarray/tplg-four-channel-capture.py`开启四声道采集上限，详见[`../micarray/README.md`](../micarray/README.md)） | `linux-firmware`提交466e500d（首个包含它的发布为20261124）中的`qcom/sc8280xp/LENOVO/21BX/audioreach-tplg.bin`，即ThinkPad X13s拓扑，SHA-256为`373447400a...`，含外接显示器音频所需的DisplayPort前端（`MultiMedia5`/`MultiMedia6`）。此前的版本没有这两个前端（部分版本经`MultiMedia1`/`MultiMedia2`输出DisplayPort，更早的版本不含DisplayPort图），不能用于本机的外接显示器音频，`tplg-four-channel-capture.py`也只能识别466e500d与audioreach-topology fe7d4c4的预编译文件；内核带DP音频链路（linux-patches:`patches/dts/0039`）时必须使用466e500d的版本，否则接入带音频的显示器后，扬声器与耳机的播放会停止，直到audioserver重启 |
+| `qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin` | Audioreach声卡拓扑（vendor仓库中的文件已用`micarray/tplg-four-channel-capture.py`开启四声道采集上限，详见[`../micarray/README.md`](../micarray/README.md)） | `linux-firmware`提交466e500d（首个包含它的发布为20261124）中的`qcom/sc8280xp/LENOVO/21BX/audioreach-tplg.bin`，即ThinkPad X13s拓扑，SHA-256为`373447400a...`，含外接显示器音频所需的DisplayPort前端（`MultiMedia5`/`MultiMedia6`）。此前的版本没有这两个前端（部分版本经`MultiMedia1`/`MultiMedia2`输出DisplayPort，更早的版本不含DisplayPort图），不能用于本机的外接显示器音频，`tplg-four-channel-capture.py`也只能识别466e500d与audioreach-topology fe7d4c4的预编译文件；内核带DP音频链路（linux-patches:`patches/dts/0038`）时必须使用466e500d的版本，否则接入带音频的显示器后，扬声器与耳机的播放会停止，直到audioserver重启 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn` | Iris / Venus硬件视频编解码固件 | 华为Windows驱动包 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/{adspr,adspua,battmgr,cdspr}.jsn` | `pd-mapper`服务映射表 | 华为Windows驱动包 |
 
@@ -25,7 +25,7 @@
 python3 -I <gaokun-android>/scripts/wifi/ath11k-board-alias.py vendor/huawei/gaokun3/proprietary/vendor/firmware/ath11k/WCN6855/hw2.0/board-2.bin
 ```
 
-设备树按`HW_GK3`选择Wi-Fi射频校准数据（`linux-patches:patches/dts/0027`），而`linux-firmware`只在`qmi-chip-id=2`下登记了这份数据，本机芯片上报的是18。脚本为`qmi-chip-id=18`补充一个指向同一份数据的名称，写入前校验数据的SHA-256，已包含该名称时不改动文件。缺少该名称时驱动会改用通用数据，信号减弱约22 dB，因此`device.mk`会使构建失败。vendor仓库中的`board-2.bin`已包含该名称。
+设备树按`HW_GK3`选择Wi-Fi射频校准数据（`linux-patches:patches/dts/0026`），而`linux-firmware`只在`qmi-chip-id=2`下登记了这份数据，本机芯片上报的是18。脚本为`qmi-chip-id=18`补充一个指向同一份数据的名称，写入前校验数据的SHA-256，已包含该名称时不改动文件。缺少该名称时驱动会改用通用数据，信号减弱约22 dB，因此`device.mk`会使构建失败。vendor仓库中的`board-2.bin`已包含该名称。
 
 ## 从公开Windows驱动归档提取（无需保留Windows分区）
 

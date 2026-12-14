@@ -163,7 +163,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 # DisplayPort音频：框架以空地址连接DEVICE_OUT_HDMI，两个USB-C口各对应一个PCM（DP0 = hw:0,4 / MultiMedia5，
 # DP1 = hw:0,5 / MultiMedia6）。crdroid-patches:patches/hardware-interfaces/0016按顺序读取各候选的ALSA jack控件
 # （@DP0即“DP0 Jack”），选用已接音频显示器的一路，均未接入时取第一项。
-# 需要内核的DisplayPort音频链路（linux-patches:patches/dts/0039）与含DisplayPort图的拓扑。
+# 需要内核的DisplayPort音频链路（linux-patches:patches/dts/0038）与含DisplayPort图的拓扑。
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.alsa.out_device.hdmi=CARD_0_DEV_4@DP0,CARD_0_DEV_5@DP1
 
@@ -293,7 +293,7 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += \
     persist.sys.sf.native_mode=1
 
 # 内屏的自然方向为横屏：面板按竖屏扫描（1600x2560），接键盘横放时面板右侧朝上。设备树在面板节点上声明
-# rotation = <90>（linux-patches:patches/dts/0031），面板驱动把它作为连接器的panel orientation属性上报
+# rotation = <90>（linux-patches:patches/dts/0030），面板驱动把它作为连接器的panel orientation属性上报
 # （linux-patches:patches/drm/0015），drm_hwcomposer再把它作为屏幕的物理方向交给SurfaceFlinger
 # （hwc3/ComposerClient.cpp，getDisplayPhysicalOrientation()）。SurfaceFlinger据此按2560x1600上报模式，
 # 开机动画、WindowManager和应用都按横屏工作：ROTATION_0是接键盘横放，面板自身的竖屏是ROTATION_270。
@@ -381,7 +381,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.wifi.direct.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.direct.xml \
     $(LOCAL_PATH)/wifi/p2p_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/p2p_supplicant_overlay.conf
 
-# WCN6855固件，来自linux-firmware。设备树的qcom,calibration-variant是HW_GK3（linux-patches:patches/dts/0027），
+# WCN6855固件，来自linux-firmware。设备树的qcom,calibration-variant是HW_GK3（linux-patches:patches/dts/0026），
 # 本机芯片上报qmi-chip-id=18，而linux-firmware只在qmi-chip-id=2下登记了HW_GK3，所以board-2.bin要先用
 # scripts/wifi/ath11k-board-alias.py补上qmi-chip-id=18的名称。缺少这个名称时驱动会改用通用板级数据，
 # 信号弱约22dB，因此构建直接失败。

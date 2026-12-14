@@ -14,7 +14,7 @@
 #   wpa_supplicant覆盖触发条件时重新下发。
 # - 防唤醒风暴：1分钟内唤醒超过3次或10分钟内超过10次时，撤除收包规则BACKOFF秒。
 #   计数取自内核ath11k_wow唤醒源的event_count（linux-patches:flavors/android/patches/wifi/0024）；
-#   若该唤醒源不存在（内核缺少linux-patches:patches/pcie-pm/0009、linux-patches:patches/dts/0024、
+#   若该唤醒源不存在（内核缺少linux-patches:patches/pcie-pm/0009、linux-patches:patches/dts/0023、
 #   linux-patches:flavors/android/patches/wifi/0024），脚本直接退出。
 #   仅依赖mksh与toybox内置工具，不依赖awk。
 
