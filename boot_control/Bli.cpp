@@ -87,6 +87,8 @@ struct State {
     std::u16string android;  // 迁移清理删掉了self指的条目时为gk3-android的ID（BliSelfRemovedIf），否则为空
     uint64_t features = 0;
     std::vector<std::u16string> entries;  // 导出的条目（按原顺序，最多16个，跳过超过91字节的ID）
+    bool listed_ok = false;               // 读到了LoaderEntries
+    std::vector<std::string> listed;      // LoaderEntries的全部ID（转小写，不受导出上限限制）
     std::string error;
 };
 
@@ -151,6 +153,8 @@ void Init() {
         if (!efivars::ReadU64("LoaderFeatures", &s.features)) s.features = 0;
         std::vector<std::u16string> all;
         if (s.bli && efivars::ReadStringList("LoaderEntries", &all)) {
+            s.listed_ok = true;
+            for (const auto& id : all) s.listed.push_back(Lower(Utf8(id)));
             for (const auto& id : all) {
                 if (s.entries.size() >= kMaxEntries) break;
                 if (Utf8(id).size() > kPropMax) {
@@ -386,13 +390,19 @@ std::string BliDropOneShotIfSelf() {
     return "efivars";
 }
 
-std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& pred) {
+std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& old,
+                             const std::function<bool(const std::string&)>& gone) {
     auto lk = LockReady();
     State& s = St();
     std::u16string d;
     if (!s.efivars || !efivars::ReadString("LoaderEntryDefault", &d)) return "";
     const std::string id = Lower(Utf8(d));
-    if (!pred(id)) return "";
+    if (!old(id)) return "";
+    if (s.listed_ok && std::find(s.listed.begin(), s.listed.end(), id) != s.listed.end() && !gone(id)) {
+        LOG(INFO) << "bli: LoaderEntryDefault=" << id
+                  << " looks like an entry of the old boot layout, but the boot manager still lists it; keeping it";
+        return "";
+    }
     LOG(INFO) << "bli: LoaderEntryDefault=" << id << " names an entry of the old boot layout; deleting it";
     const bool ok = efivars::Delete("LoaderEntryDefault");
     ExportDefault(s);

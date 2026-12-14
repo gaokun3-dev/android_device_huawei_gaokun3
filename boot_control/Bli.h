@@ -34,9 +34,11 @@ void BliSelfRemovedIf(const std::function<bool(const std::string&)>& pred);
 // 成那个ID）。与ShutdownMain在misc的flock下串行。返回空串表示无需处理、已删除或保留，"efivars"表示删除或改写失败。
 std::string BliDropOneShotIfSelf();
 
-// LoaderEntryDefault存在且pred(小写的ID)为真时删除它，并更新default与default_index。
+// LoaderEntryDefault存在、old(小写的ID)为真，且它指的条目已不在外层这次开机给出的LoaderEntries里、或gone(小写的ID)
+// 为真（这次开机正要删掉它）时删除它，并更新default与default_index；读不到LoaderEntries时只看old。
 // 返回空串表示无需处理或已删除，"efivars"表示删除失败。
-std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& pred);
+std::string BliDropDefaultIf(const std::function<bool(const std::string&)>& old,
+                             const std::function<bool(const std::string&)>& gone);
 
 // --gk3-shutdown（rc的on shutdown调用，不注册binder服务、不启动线程）：重启且必须交给gk3boot时（misc里有待执行的
 // BCB、当前槽未标成功、或下次开机要启动另一槽），LoaderEntryOneShot还没有值就写成LoaderEntrySelected（属性

@@ -840,7 +840,11 @@ void Worker() {
     if (rec.ok && rec.valid) {
         esp = EspWork(bi, rec.s2);
         AddError(&err, esp.error);
-        if (esp.cleaned) AddError(&err, BliDropDefaultIf(OldDefault));
+        // 旧布局特有的默认项：外层还列出、又不是这次正要删的条目（用户保留的直连条目、名字凑巧相像的用户条目）不删
+        if (esp.cleaned)
+            AddError(&err, BliDropDefaultIf(OldDefault, [&esp](const std::string& id) {
+                         return esp.doomed.count(id) > 0 || esp.doomed.count(id + ".conf") > 0;
+                     }));
     }
     AddError(&err, BliDropOneShotIfSelf());
     AddError(&err, BliError());

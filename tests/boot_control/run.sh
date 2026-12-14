@@ -413,6 +413,14 @@ for v in auto-windows windows-boot-manager gk3-android gk3-android.conf "$MID-an
     else chk "$v ⇒ 删除" '[ "$(efhex LoaderEntryDefault)" = absent ]'; fi
 done
 
+fresh V0; cur V0; rec cur=V0; "$D" efv-set LoaderEntrySelected 6 gk3-android.conf
+"$D" efv-set LoaderEntries 6 gk3-android.conf my-android-a.conf auto-windows; "$D" efv-set LoaderEntryDefault 7 my-android-a.conf
+boot $S1 V0 0 a >/dev/null
+chk "外层还列出的 my-android-a.conf（用户的条目，名字凑巧相像）⇒ 保留" '[ "$(efhex LoaderEntryDefault)" != absent ]'
+fresh V0; cur V0; rec cur=V0; "$D" efv-set LoaderEntrySelected 6 gk3-android.conf
+"$D" efv-set LoaderEntries 6 gk3-android.conf auto-windows; "$D" efv-set LoaderEntryDefault 7 "$MID-android-b.conf"
+boot $S1 V0 0 a >/dev/null
+chk "外层已不列出的 $MID-android-b.conf（清理过的直连条目）⇒ 删除" '[ "$(efhex LoaderEntryDefault)" = absent ]'
 
 echo "═ M7 用户把直连条目 a 的 linux、devicetree、initrd 改成反斜杠写法（照样能启动）⇒ 条目保留，它用的 /$MID/android/ 也保留"
 mfresh
