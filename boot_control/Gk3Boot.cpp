@@ -719,6 +719,7 @@ struct EspResult {
     bool settled = false;   // 经第一级、加载的就是当前版本
     bool cleaned = false;   // 迁移清理已完成（之后可删旧模式的LoaderEntryDefault）
     bool executor = false;  // 当前版本目录里有执行端fastboot.img
+    std::set<std::string> doomed;   // 迁移清理第2–4步要删的条目（文件名转小写），只读的一遍里就已算出
     std::string error;
 };
 
@@ -765,10 +766,13 @@ EspResult OnePass(Pass* p, const BootInfo& bi, const gk3_s2rec& b) {
             LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry
                        << " would not boot Android through the first stage /EFI/gk3boot/gk3boot.efi; not cleaning up";
         r.error = "entry-unusable";
-    } else if (!MigrationCleanup(p, &doomed)) {
-        r.error = "cleaning up the old boot entries failed";
-        return r;
     } else {
+        const bool ok = MigrationCleanup(p, &doomed);
+        for (const auto& n : doomed) r.doomed.insert(Lower(n));
+        if (!ok) {
+            r.error = "cleaning up the old boot entries failed";
+            return r;
+        }
         r.cleaned = true;
     }
     if (!Reclaim(p, b, trial, doomed)) {
@@ -787,6 +791,16 @@ EspResult EspWork(const BootInfo& bi, const gk3_s2rec& b) {
                   << "'), mounted read-only, nothing written";
         return r;
     }
+    // 迁移清理要删掉LoaderEntrySelected所指的条目时，删除之前先改用gk3-android（导出android属性）并处理OneShot：
+    // 删掉之后HAL重启（重跑的开机完成线程已看不到这个条目，Init从android属性取回）、崩溃或断电，外层与关机钩子都不会
+    // 再拿到指向已删条目的ID。写入的一遍若在删到它之前失败，只是提前改用了刚核对过能经第一级启动的gk3-android。
+    // systemd-boot的ID是文件名，Visor的不带.conf
+    if (!r.doomed.empty()) {
+        BliSelfRemovedIf([&r](const std::string& id) {
+            return r.doomed.count(id) > 0 || r.doomed.count(id + ".conf") > 0;
+        });
+        BliDropOneShotIfSelf();  // 失败时开机完成线程最后再调一次，错误由那一次汇总
+    }
     Pass real;
     real.dry = false;
     return OnePass(&real, bi, b);
@@ -794,7 +808,6 @@ EspResult EspWork(const BootInfo& bi, const gk3_s2rec& b) {
 
 // 迁移清理第6步：旧布局特有的LoaderEntryDefault值（指向旧的入口、上一版或直连条目，id已转小写）删除；
 // LoaderEntryOneShot不动（开机完成时另由BliDropOneShotIfSelf处理，外层下次开机读到即删除）。
-// LoaderEntrySelected是这样的值时，它指的条目刚被清理掉，回到Android改用gk3-android（BliSelfRemovedIf）。
 bool OldDefault(const std::string& id) {
     std::string mid;
     char slot;
@@ -827,10 +840,7 @@ void Worker() {
     if (rec.ok && rec.valid) {
         esp = EspWork(bi, rec.s2);
         AddError(&err, esp.error);
-        if (esp.cleaned) {
-            AddError(&err, BliDropDefaultIf(OldDefault));
-            BliSelfRemovedIf(OldDefault);
-        }
+        if (esp.cleaned) AddError(&err, BliDropDefaultIf(OldDefault));
     }
     AddError(&err, BliDropOneShotIfSelf());
     AddError(&err, BliError());

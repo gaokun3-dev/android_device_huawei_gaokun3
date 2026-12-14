@@ -413,6 +413,7 @@ for v in auto-windows windows-boot-manager gk3-android gk3-android.conf "$MID-an
     else chk "$v ⇒ 删除" '[ "$(efhex LoaderEntryDefault)" = absent ]'; fi
 done
 
+
 echo "═ M7 用户把直连条目 a 的 linux、devicetree、initrd 改成反斜杠写法（照样能启动）⇒ 条目保留，它用的 /$MID/android/ 也保留"
 mfresh
 printf 'title      crDroid\nsort-key   zandroida\noptions    console=tty0 androidboot.slot_suffix=_a\nlinux      \\%s\\android\\slot_a\\Image\ndevicetree \\%s\\android\\slot_a\\gaokun3.dtb\ninitrd     \\%s\\android\\slot_a\\ramdisk.img\n' $MID $MID $MID > "$TE/$MID-android-a.conf"
@@ -530,6 +531,35 @@ mold 0; "$D" efv-set LoaderEntries 6 gk3boot-android-b.conf auto-windows; boot $
 chk "LoaderEntries 里没有 gk3-android ⇒ 不改、记警告" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3boot-android-b.conf)" ] && [ "$(p android)" = "<unset>" ] && grep -q "lists no gk3-android entry" "$T/log"'
 mold 0; rm "$TE/gk3-android.conf"; boot $S1 V1 1 b
 chk "没有清理（gk3-android.conf 不在）⇒ 条目还在，不改" '[ -f "$TE/gk3boot-android-b.conf" ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3boot-android-b.conf)" ] && [ "$(p android)" = "<unset>" ]'
+
+echo "═ B2e 迁移清理删掉了这次开机的条目、之后在第5步失败 ⇒ 照样改用 gk3-android.conf；HAL 重启后 default_android 同样用它"
+mold 0; chmod 555 "$T/esp/$MID/android/slot_b"; boot $S1 V1 1 b; chmod 755 "$T/esp/$MID/android/slot_b"
+chk "清理失败（error 非空）而条目已删 ⇒ OneShot 改写成 gk3-android.conf、导出 android" '[ ! -e "$TE/gk3boot-android-b.conf" ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android.conf)" ] && [ "$(p android)" = gk3-android.conf ] && [ -n "$(p error)" ]'
+mold 1; export GK3T_REQUEST=default_android
+boot $S1 V1 1 b vendor.gaokun3.bootentry.done=1-1 vendor.gaokun3.bootentry.android=gk3-android.conf; unset GK3T_REQUEST
+chk "HAL 在同一次开机里重启（done 已在，开机完成线程不再运行）⇒ default_android 从 android 属性取回 gk3-android.conf" '[[ "$(ack)" =~ ^default_android:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var gk3-android.conf)" ]'
+
+echo "═ B2f 迁移清理在删掉这次开机的条目之后、各步之间进程被杀（HAL 重启，属性区还在）⇒ 重跑后照样回到 gk3-android"
+rerun() {   # rerun <s1> <dir> <trial> <slot>：同 boot，另并入被杀进程设过的属性
+    { [ -n "$1" ] && echo "ro.boot.gk3boot.s1=$1"; [ -n "$2" ] && echo "ro.boot.gk3boot.dir=$2"
+      [ "$3" = 1 ] && echo "ro.boot.gk3boot.trial=1"; echo "ro.boot.slot_suffix=_$4"; cat "$T/plog"; } > "$T/props"
+    OUT=$(GK3T_PROPS="$T/props" "$D" run 2>"$T/log"); RC=$?
+}
+kill1() {  # kill1 <unlink 的后缀> <b 槽已标成功 0|1>：删掉以它结尾的文件之后进程退出
+    mold "$2"; rm -f "$T/plog"; export GK3T_PROPS_LOG=$T/plog GK3T_STOP_AFTER_UNLINK=$1; boot $S1 V1 1 b
+    unset GK3T_PROPS_LOG GK3T_STOP_AFTER_UNLINK
+}
+for pt in /gk3boot-android-b.conf /android/slot_b/Image /0.3.0/gk3boot.efi; do
+    kill1 $pt 0
+    chk "[$pt] 进程在删除之后退出（98），这时 OneShot 已不指向删掉的 gk3boot-android-b.conf" '[ "$RC" = 98 ] && [ ! -e "$TE/gk3boot-android-b.conf" ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android.conf)" ]'
+    rerun $S1 V1 1 b
+    chk "[$pt] 重跑：OneShot 仍是 gk3-android.conf（新槽还在验证）、导出 android" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android.conf)" ] && [ "$(p android)" = gk3-android.conf ]'
+    kill1 $pt 1; rerun $S1 V1 1 b; A=$(p android)
+    "$D" bcb "$T/misc.img" boot-recovery; sd - "vendor.gaokun3.bootentry.android=${A/<unset>/}"
+    chk "[$pt] 新槽已标成功：重跑后 OneShot 删除，之后 adb reboot recovery 写 gk3-android.conf" '[ "$A" = gk3-android.conf ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android.conf)" ]'
+    kill1 $pt 1; export GK3T_REQUEST=default_android; rerun $S1 V1 1 b; unset GK3T_REQUEST
+    chk "[$pt] 重跑后 default_android ⇒ gk3-android.conf" '[[ "$(ack)" =~ ^default_android:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var gk3-android.conf)" ]'
+done
 
 echo "═ B3 五类请求：ack = <请求>:ok:<pid>-<序号>；写的变量一律 NV|BS|RT，写完置回 immutable"
 bfresh 7f

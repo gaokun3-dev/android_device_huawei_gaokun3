@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -33,6 +34,8 @@ inline bool SetProperty(const std::string& k, const std::string& v) {
     if (v.size() > 91) abort();
     std::lock_guard<std::mutex> g(PropMu());
     Props()[k] = v;
+    // GK3T_PROPS_LOG：把设过的属性追加到这个文件，模拟进程被杀之后属性区仍在（下一次运行把它并入GK3T_PROPS）
+    if (const char* f = getenv("GK3T_PROPS_LOG")) { std::ofstream o(f, std::ios::app); o << k << "=" << v << "\n"; }
     return true;
 }
 inline bool WaitForProperty(const std::string& k, const std::string& v,

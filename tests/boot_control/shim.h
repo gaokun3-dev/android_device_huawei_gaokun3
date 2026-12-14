@@ -84,7 +84,12 @@ static inline int gk3t_unlink(const char* p) {
         errno = EPERM;
         return -1;
     }
-    return unlink(p);
+    // 进程退出注入：GK3T_STOP_AFTER_UNLINK=<后缀>时，以它结尾的文件删掉之后整个进程立刻退出（退出码98），模拟HAL在
+    // 开机完成线程里被杀、随后由init重新拉起
+    int r = unlink(p);
+    const char* stop = getenv("GK3T_STOP_AFTER_UNLINK");
+    if (r == 0 && stop && *stop && gk3t_ends_with(p, stop)) _exit(98);
+    return r;
 }
 #define unlink(p) gk3t_unlink(p)
 

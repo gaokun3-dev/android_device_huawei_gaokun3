@@ -161,6 +161,12 @@ void Init() {
                 s.entries.push_back(id);
             }
         }
+        // HAL在同一次开机里重启过：开机完成线程不再运行（done已在），迁移清理时记下的gk3-android的ID从属性取回
+        const std::string android = GetProperty(kAndroidProp, "");
+        if (s.bli && !android.empty()) {
+            s.android = efivars::FromAscii(android);
+            LOG(INFO) << "bli: returning to Android uses " << android << " (recorded earlier in this boot)";
+        }
         if (s.bli)
             LOG(INFO) << "bli: LoaderEntrySelected=" << Utf8(s.self) << " LoaderFeatures=0x" << std::hex << s.features
                       << std::dec << " entries=" << all.size() << " (exported " << s.entries.size() << ")";

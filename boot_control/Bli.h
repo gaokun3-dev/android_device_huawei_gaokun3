@@ -23,9 +23,10 @@ void StartBli();
 // 在启动时的读取完成之前调用会等它完成。
 std::string BliError();
 
-// 迁移清理之后、BliDropOneShotIfSelf之前调用：pred(小写的LoaderEntrySelected)为真（这次开机的条目属于旧布局、刚被
-// 删掉）且LoaderEntries里有gk3-android的条目时，之后回到Android（BliDropOneShotIfSelf保留的OneShot、default_android、
-// ShutdownMain）都改用这个条目的ID，并把它导出为vendor.gaokun3.bootentry.android交给ShutdownMain。
+// 迁移清理删除条目之前、BliDropOneShotIfSelf之前调用：pred(小写的LoaderEntrySelected)为真（这次开机的条目正要被
+// 迁移清理删掉）且LoaderEntries里有gk3-android的条目时，之后回到Android（BliDropOneShotIfSelf保留的
+// OneShot、default_android、ShutdownMain）都改用这个条目的ID，并把它导出为vendor.gaokun3.bootentry.android交给
+// ShutdownMain；HAL在同一次开机里重启时，启动时的读取从这个属性取回。
 void BliSelfRemovedIf(const std::function<bool(const std::string&)>& pred);
 
 // 开机完成时调用：LoaderEntryOneShot等于LoaderEntrySelected（gk3boot为还在验证的开机写下的）时删除它，之后的普通
