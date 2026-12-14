@@ -47,4 +47,4 @@ gk3boot 0.4.0起采用两级布局，详见上述README（钉住版本的tag下�
 - OTA时[`gaokun3-ota-postinstall.sh`](../bin/gaokun3-ota-postinstall.sh)把`/vendor/boot/gk3boot/`中的第二级与执行端写入新的版本目录，并登记试启动；从0.3.0布局迁移时，另写入第一级、`gk3-android.conf`与指针文件，并把旧入口条目改写为指向第一级。
 - `boot_control` HAL（[`Gk3Boot.cpp`](../boot_control/Gk3Boot.cpp)）在开机完成时提交或作废试启动、改写指针文件、回收不再需要的版本目录，并完成迁移后的清理。
 
-原先按属性`persist.vendor.gaokun3.gk3boot`（`off`、`observe`、`action`）选择部署方式的做法已删除；观察模式只保留为条目选项`gk3.observe=1`，供调试使用。迁移到两级布局之后，回滚到旧ROM（rc.4）只支持`action`模式：rc.4在`off`模式下会删掉`EFI/gk3boot/`下的全部版本目录，所以本ROM开机时把这个属性的`off`改回`action`（见[`android.hardware.boot-service.gaokun3.rc`](../boot_control/android.hardware.boot-service.gaokun3.rc)）。
+原先按属性`persist.vendor.gaokun3.gk3boot`（`off`、`observe`、`action`）选择部署方式的做法已删除；观察模式只保留为条目选项`gk3.observe=1`，供调试使用。迁移到两级布局之后，回滚到旧ROM（1.0.0及其候选版本）时这个属性须为`action`或`observe`：旧ROM在`off`模式（空值也算`off`）下会删掉`EFI/gk3boot/`下的全部版本目录，所以本ROM开机时把`off`与空值改回`action`（见[`android.hardware.boot-service.gaokun3.rc`](../boot_control/android.hardware.boot-service.gaokun3.rc)）。

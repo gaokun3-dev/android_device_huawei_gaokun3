@@ -650,6 +650,7 @@ want=$(printf '%s\n' menu oneshot_{0..15} default_{0..15} default_android defaul
 got=$(sed -n 's/^on property:sys.gaokun3.bootreq=//p' "$RCF" | LC_ALL=C sort)
 chk "触发器正好是这 35 个值" '[ "$got" = "$want" ] && [ "$(echo "$got" | grep -c .)" = 35 ]'
 chk "每个触发器下面两行：request <同一个值>、ring 1" 'awk '"'"'/^on property:sys.gaokun3.bootreq=/ { v = substr($0, index($0, "=") + 1); getline a; getline b; if (a != "    setprop vendor.gaokun3.bootentry.request " v || b != "    setprop vendor.gaokun3.bootentry.ring 1") bad = 1; n++ } END { exit !(n == 35 && !bad) }'"'"' "$RCF"'
+chk "persist.vendor.gaokun3.gk3boot 的 off 与空值各有一个触发器，都改回 action（回滚到旧 ROM 时不删版本目录）" '( for v in off ""; do grep -A1 -xF "on property:persist.vendor.gaokun3.gk3boot=$v" "$RCF" | tail -1 | grep -qxF "    setprop persist.vendor.gaokun3.gk3boot action" || exit 1; done )'
 chk "on shutdown 调 --gk3-shutdown，不再有 --gk3-mark-poweroff" 'grep -qx "    exec - root root -- /vendor/bin/hw/android.hardware.boot-service.gaokun3 --gk3-shutdown" "$RCF" && ! grep -q mark-poweroff "$RCF"'
 
 echo "═ P4 rc 里的每个值 HAL 都认得（16 个条目、全部功能位、没有待办 ⇒ 全部 ok）"
