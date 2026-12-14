@@ -75,6 +75,10 @@ BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 # - snd_usb_audio.index=-2,-2,-2,-2：只读模块参数（掩码-2排除card0，见sound/core/init.c的
 #   get_slot_from_bitmask），防止开机即插的USB声卡抢占内置ADSP声卡写死的card0。
 # - cgroup_disable=pressure：关闭per-cgroup PSI开销，保留系统级/proc/pressure/*供lmkd使用（与GKI一致）。
+# - msm.fw_handoff=2：首次模式设置时比较UEFI留下的显示通路，一致就直接接管，不重新点亮面板；不一致时按
+#   fw_handoff=1处理（linux-patches的flavors/android/patches/drm/0039–0044）。正常启动Android时gk3boot
+#   另加drm_client_lib.active=（不建fbcon），再配合device.mk中的vendor.hwc.drm.defer_first_modeset，
+#   接管成功时固件画面直接换成开机动画的第一帧。recovery等保留fbcon的启动路径由fbcon做首次模式设置。
 BOARD_KERNEL_CMDLINE := \
     androidboot.flash.locked=0 androidboot.verifiedbootstate=orange \
     iommu.passthrough=0 iommu.strict=0 \
@@ -90,7 +94,8 @@ BOARD_KERNEL_CMDLINE := \
     efi_pstore.pstore_disable=1 \
     fbcon=rotate:1 usbhid.quirks=0x12d1:0x10b8:0x21000000 \
     himax_hx83121a_spi.disable_pressure=0 \
-    snd_usb_audio.index=-2,-2,-2,-2
+    snd_usb_audio.index=-2,-2,-2,-2 \
+    msm.fw_handoff=2
 
 # 分区布局
 # PRODUCT_USE_DYNAMIC_PARTITIONS属product变量，设于lineage_gaokun3.mk（本文件解析时已只读）。

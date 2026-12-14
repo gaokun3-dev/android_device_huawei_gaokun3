@@ -280,6 +280,13 @@ PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.force_p3_support=true \
     vendor.hwc.drm.force_hdr_support=true
 
+# 内置屏的首次模式设置推迟到开机动画的第一帧（crdroid-patches:patches/drm-hwcomposer/0007），在此之前
+# 保留固件画面；内核以msm.fw_handoff=2（BoardConfig.mk）在这次模式设置时接管固件的显示通路，接管成功时
+# 没有全黑的过渡帧。HWC不经测试提交就把只差垂直前沿的配置（60/120 Hz）归为同一组，需要能只改垂直前沿的
+# 内核（linux-patches的flavors/android/patches/drm/0035–0038）；内核不支持时，组内切换退回完整模式设置。
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.hwc.drm.defer_first_modeset=true
+
 # 颜色模式默认设为“鲜艳”（1=COLOR_MODE_SATURATED，SurfaceFlinger不做色彩管理，由内核按工厂P3校准输出）。
 # 仅对全新安装生效，ColorDisplayService完成初始化后以/data持久化属性为准。
 PRODUCT_SYSTEM_EXT_PROPERTIES += \
