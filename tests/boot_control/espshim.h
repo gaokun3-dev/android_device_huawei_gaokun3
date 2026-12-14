@@ -1,4 +1,4 @@
-// E 组（EspSlot.cpp 找 ESP）的垫片：假块设备是一个目录，里面就是文件系统的内容。
+// 找 ESP 的测试（EspSlot.cpp）的垫片：假块设备是一个目录，里面就是文件系统的内容。
 // mount 把挂载点换成指向它的符号链接，umount 再换回空目录；每次挂载记一行到 $GK3T_MOUNT_LOG。
 #pragma once
 #include <errno.h>

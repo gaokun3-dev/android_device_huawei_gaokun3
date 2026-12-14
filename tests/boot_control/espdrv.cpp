@@ -1,4 +1,4 @@
-// E 组的驱动：用真的 EspSlot.cpp（路径被 run.sh 换成测试目录、mount 换成 espshim.h 的桩）挂一次 ESP，
+// 找 ESP 的测试驱动：用真的 EspSlot.cpp（路径被 run.sh 换成测试目录、mount 换成 espshim.h 的桩）挂一次 ESP，
 // 打印找到的设备（挂载点符号链接指向哪里）。
 #include <limits.h>
 #include <stdio.h>

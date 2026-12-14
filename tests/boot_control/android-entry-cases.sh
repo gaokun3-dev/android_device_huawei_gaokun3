@@ -1,5 +1,5 @@
-# gk3-android.conf 能否经第一级启动 Android 的判定用例，由 tests/boot_control/run.sh（HAL 的 AndroidEntryUsable，M3b）与
-# tests/postinstall/run.sh（postinstall 的 android_entry_ok，O6b）共用：两边对同一组用例期望相同，判定因此一致。
+# gk3-android.conf 能否经第一级启动 Android 的判定用例，由 tests/boot_control/run.sh（HAL 的 AndroidEntryUsable）与
+# tests/postinstall/run.sh（postinstall 的 android_entry_ok）共用：两边对同一组用例期望相同，判定因此一致。
 #
 #   entry_cases <目录>：在目录里写 <名字>.conf，每个用例打印一行"<名字> <1|0> <说明>"（1 = 能经第一级启动）
 #

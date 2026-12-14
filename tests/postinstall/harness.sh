@@ -22,7 +22,7 @@ sed -e "s#/dev/block/by-name/#$R/dev/#g" \
     -e "s#/mnt/gaokun3_ota_esp#$R/esp#g" \
     -e "s#/mnt/gaokun3_esp_probe#$R/mnt/probe#g" \
     "$DT/bin/gaokun3-ota-postinstall.sh" > "$R/bin/gaokun3-ota-postinstall.sh"
-# GK3_PI_CMDLINE：解包器"解出来"的 cmdline.txt（默认 console=tty0 foo=bar；救援条目的 R 组要带 androidboot.* 的）
+# GK3_PI_CMDLINE：解包器"解出来"的 cmdline.txt（默认 console=tty0 foo=bar；救援条目的测试要带 androidboot.* 的）
 printf '%s' "${GK3_PI_CMDLINE:-console=tty0 foo=bar}" > "$R/cmdline.src"
 cat > "$R/bin/gaokun3-bootimg-extract" <<EOF
 #!/bin/sh

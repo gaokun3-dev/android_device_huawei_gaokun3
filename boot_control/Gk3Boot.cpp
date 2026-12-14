@@ -551,7 +551,8 @@ bool OldGk3Entry(const std::string& n) {
            fnmatch("gk3prev-android-[ab]*.conf", n.c_str(), 0) == 0 || n == "gk3boot-tools.conf";
 }
 
-// 迁移清理第2–4步要删的条目（文件名）。名字像直连条目而linux行被改过的条目视为用户的，保留。
+// 迁移清理要删的条目（文件名）：旧的入口、暂存、上一版与执行端条目，直连条目，救援与recovery条目。名字像直连条目而
+// linux行被改过的条目视为用户的，保留。
 std::set<std::string> OldEntries(bool log) {
     std::set<std::string> doomed;
     for (const auto& n : ListDir(EntriesDir())) {
@@ -605,7 +606,7 @@ bool Referenced(const std::set<std::string>& doomed, const std::string& esp_dir)
     return false;
 }
 
-// 迁移清理第1步：删去loader.conf里我们写的default行（去掉首尾空白后等于"default *-android-<x>.conf"），
+// 迁移清理最先做的一步：删去loader.conf里我们写的default行（去掉首尾空白后等于"default *-android-<x>.conf"），
 // 其余字节（含换行风格）不变。先删default行再删旧条目：中途断电时默认项是排在最前的0gk3条目，仍经第一级。
 bool StripDefaultLine(Pass* p) {
     const std::string path = std::string(kEspRoot) + "/loader/loader.conf";
@@ -719,7 +720,7 @@ struct EspResult {
     bool settled = false;   // 经第一级、加载的就是当前版本
     bool cleaned = false;   // 迁移清理已完成（之后可删旧模式的LoaderEntryDefault）
     bool executor = false;  // 当前版本目录里有执行端fastboot.img
-    std::set<std::string> doomed;   // 迁移清理第2–4步要删的条目（文件名转小写），只读的一遍里就已算出
+    std::set<std::string> doomed;   // 迁移清理要删的条目（OldEntries，文件名转小写），只读的一遍里就已算出
     std::string error;
 };
 
@@ -806,7 +807,7 @@ EspResult EspWork(const BootInfo& bi, const gk3_s2rec& b) {
     return OnePass(&real, bi, b);
 }
 
-// 迁移清理第6步：旧布局特有的LoaderEntryDefault值（指向旧的入口、上一版或直连条目，id已转小写）删除；
+// 迁移清理完成之后：旧布局特有的LoaderEntryDefault值（指向旧的入口、上一版或直连条目，id已转小写）删除；
 // LoaderEntryOneShot不动（开机完成时另由BliDropOneShotIfSelf处理，外层下次开机读到即删除）。
 bool OldDefault(const std::string& id) {
     std::string mid;

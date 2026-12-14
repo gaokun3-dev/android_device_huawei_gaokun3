@@ -8,7 +8,7 @@
  * 回到Android的重启：重启（关机钩子--gk3-shutdown）时只在必须交给gk3boot的情况下把LoaderEntryOneShot写成
  * LoaderEntrySelected的值：misc里有待执行的BCB（init在关机之前为recovery、bootloader、sideload、fastboot写好），
  * 当前槽还没有标记为启动成功（OTA的新槽正在验证），或下次开机要启动另一槽（OTA装好了等着启动）。其余的重启与
- * 关机后再开机都进外层的默认项（用户12-13：每次都回Android，外层的默认项就失去意义了）。
+ * 关机后再开机都进外层的默认项：每次都回到Android的话，外层的默认项就失去了意义。
  * 还在验证的开机（扣了tries的新槽、第一级的试启动）由gk3boot在开机一开始写同样的值，开机过程中崩溃时外层仍回到
  * gk3boot；开机完成时BliDropOneShotIfSelf删掉它（下一次重启仍必须交给gk3boot时保留），之后的普通重启进外层的默认项。
  * 删除与关机钩子在misc的flock下串行（LockMiscForOneShot）。
