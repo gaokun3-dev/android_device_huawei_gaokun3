@@ -628,8 +628,9 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bin/gaokun3-ota-postinstall.sh:$(TARGET_COPY_OUT_VENDOR)/bin/gaokun3-ota-postinstall.sh
 
 # 统一EFI启动入口（gk3boot仓库，检出于bootable/gk3boot）：第一级gk3boot-stage1.efi、第二级gk3boot.efi与可选的
-# fastboot执行端fastboot.img。随vendor下发，由OTA postinstall与boot_control HAL（boot_control/Gk3Boot.cpp）部署至
-# ESP：第一级在EFI/gk3boot/下，第二级与执行端在EFI/gk3boot/<version>/。二进制不入版本库，由准备脚本
+# fastboot执行端fastboot.img。随vendor下发，由OTA postinstall部署至ESP：第一级在EFI/gk3boot/下，第二级与执行端
+# 在EFI/gk3boot/<version>/；boot_control HAL（boot_control/Gk3Boot.cpp）不读这些文件，它在开机完成时提交试启动、
+# 清理旧布局并回收旧的版本目录。二进制不入版本库，由准备脚本
 # （vendor/gaokun3-patches/scripts/fetch-gk3boot.py）按prebuilt-gk3boot/gk3boot.lock从gk3boot的release下载
 # （见prebuilt-gk3boot/README.md）；gk3boot.efi与version均存在时才打包安装。
 GAOKUN3_GK3BOOT_EFI := $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.efi

@@ -7,8 +7,8 @@
 ```text
 gk3boot.lock        钉住的发布版本、其tag所指的提交，以及三个二进制文件的sha256（纳入版本控制）
 gk3boot-stage1.efi  第一级，aarch64 UEFI PE镜像，来自该版本的release
-gk3boot.efi         第二级，aarch64 UEFI PE镜像（约100 KB），来自该版本的release
-fastboot.img        执行端initramfs（gzip压缩cpio，2–4 MiB），来自该版本的release
+gk3boot.efi         第二级，aarch64 UEFI PE镜像，来自该版本的release
+fastboot.img        执行端initramfs（gzip压缩cpio），来自该版本的release
 version             单行文本：版本串（规则见下）
 commit              该版本构建所用的提交，来自release，用于核对（不打包）
 ```
@@ -33,7 +33,7 @@ python3 vendor/gaokun3-patches/scripts/fetch-gk3boot.py --check <本目录>   # 
 
 1. 在gk3boot仓库推送tag `vX.Y.Z`，等待CI发布release（附带`commit`与`SHA256SUMS`）；
 2. 在本仓库中将`gk3boot.lock`的`version`、`commit`（该tag所指的提交）与三个sha256改为新版本的值；
-3. 在gaokun-android中把local manifest里`bootable/gk3boot`的`revision`改为同一提交，并把`device/huawei/gaokun3`的`revision`改为包含新`gk3boot.lock`的本仓库提交；
+3. 在gaokun-android中把local manifest里`bootable/gk3boot`的`revision`改为同一提交，并把`device/huawei/gaokun3`的`revision`改为包含新`gk3boot.lock`的本仓库提交；新版本的release增加了文件时（如0.4.0起的`gk3boot-stage1.efi`），`vendor/gaokun3-patches`的`revision`也须改为能下载并校验它的crdroid-patches提交，旧的`fetch-gk3boot.py`会略过不认识的项，到构建时才因缺少文件停止；
 4. 在构建机的源码树中更新local manifest并`repo sync`，再运行`bash vendor/gaokun3-patches/scripts/prepare-tree.sh .`。
 
 安装器以submodule `installer/backend/third_party/gk3boot`引用gk3boot仓库，与这里分开更新。
