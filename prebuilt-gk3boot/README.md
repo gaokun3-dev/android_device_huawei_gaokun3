@@ -1,22 +1,23 @@
 # 统一启动入口与执行端预置目录（`prebuilt-gk3boot/`）
 
-统一启动入口（`gk3boot.efi`）与fastboot执行端（`fastboot.img`）由[gk3boot仓库](https://github.com/gaokun3-dev/gk3boot)维护，完整设计与实现规范见该仓库的[README](https://github.com/gaokun3-dev/gk3boot/blob/main/README.md)。本目录只纳入本说明与钉住版本的`gk3boot.lock`，二进制文件由`.gitignore`忽略。
+统一启动入口（第一级`gk3boot-stage1.efi`与第二级`gk3boot.efi`）与fastboot执行端（`fastboot.img`）由[gk3boot仓库](https://github.com/gaokun3-dev/gk3boot)维护，完整设计与实现规范见该仓库的[README](https://github.com/gaokun3-dev/gk3boot/blob/main/README.md)。本目录只纳入本说明与钉住版本的`gk3boot.lock`，二进制文件由`.gitignore`忽略。
 
 ## 目录结构与文件要求
 
 ```text
-gk3boot.lock   钉住的发布版本、其tag所指的提交，以及gk3boot.efi与fastboot.img的sha256（纳入版本控制）
-gk3boot.efi    aarch64 UEFI PE镜像（约100 KB），来自该版本的release
-fastboot.img   执行端initramfs（gzip压缩cpio，2–4 MiB），来自该版本的release
-version        单行文本：版本号（仅限[A-Za-z0-9._+-]，不超过64字符，且不可为"log"）
-commit         该版本构建所用的提交，来自release，用于核对（不打包）
+gk3boot.lock        钉住的发布版本、其tag所指的提交，以及三个二进制文件的sha256（纳入版本控制）
+gk3boot-stage1.efi  第一级，aarch64 UEFI PE镜像，来自该版本的release
+gk3boot.efi         第二级，aarch64 UEFI PE镜像（约100 KB），来自该版本的release
+fastboot.img        执行端initramfs（gzip压缩cpio，2–4 MiB），来自该版本的release
+version             单行文本：版本号（仅限[A-Za-z0-9._+-]，不超过64字符，且不可为"log"）
+commit              该版本构建所用的提交，来自release，用于核对（不打包）
 ```
 
-- **可选打包机制**：[`device.mk`](../device.mk)通过`wildcard`检查本目录。当`gk3boot.efi`与`version`同时存在时，安装至`/vendor/boot/gk3boot/{gk3boot.efi,version}`；若`fastboot.img`一并存在，则同步安装至`/vendor/boot/gk3boot/fastboot.img`。文件缺失时不影响ROM编译；文件存在但`version`与`gk3boot.lock`不一致时停止构建。
+- **可选打包机制**：[`device.mk`](../device.mk)通过`wildcard`检查本目录。当`gk3boot.efi`与`version`同时存在时，安装至`/vendor/boot/gk3boot/{gk3boot.efi,gk3boot-stage1.efi,version}`；若`fastboot.img`一并存在，则同步安装至`/vendor/boot/gk3boot/fastboot.img`。文件缺失时不影响ROM编译；文件存在但`version`与`gk3boot.lock`不一致、`gk3boot.efi`认不得第一级交来的参数（没有`gk3.s1abi=`或`androidboot.gk3boot.s1`）或`gk3boot-stage1.efi`缺失时停止构建。
 - **版本号约束（`version`）**：
   - ESP上的部署目录命名为`EFI/gk3boot/<version>/`，`boot_control` HAL与OTA `postinstall`均依据`version`判断ESP上的启动入口是否已更新（只比较是否相同）。
   - `version`内容必须与`gk3boot.efi`内部嵌入的版本串（`gk3boot-<version>`）完全一致，准备脚本（`vendor/gaokun3-patches/scripts/prepare-tree.sh`）在准备源码树时提取二进制中的字符串进行比对。
-  - `fastboot.img`与`gk3boot.efi`共用同一个`version`，同步部署至同一`EFI/gk3boot/<version>/`目录并随版本轮换或回收。gk3boot的每个发布版本都有自己的版本号，旧版本能正常保留至上一版回退槽（`gk3prev`）。
+  - `fastboot.img`与`gk3boot.efi`共用同一个`version`，部署至同一`EFI/gk3boot/<version>/`目录，由HAL随版本回收。第一级不在版本目录里，部署为`EFI/gk3boot/gk3boot.efi`。
 
 ## 获取与更新
 
@@ -30,43 +31,19 @@ python3 vendor/gaokun3-patches/scripts/fetch-gk3boot.py --check <本目录>   # 
 更新到gk3boot的新版本时：
 
 1. 在gk3boot仓库推送tag `vX.Y.Z`，等待CI发布release（附带`commit`与`SHA256SUMS`）；
-2. 在本仓库中将`gk3boot.lock`的`version`、`commit`（该tag所指的提交）与两个sha256改为新版本的值；
+2. 在本仓库中将`gk3boot.lock`的`version`、`commit`（该tag所指的提交）与三个sha256改为新版本的值；
 3. 在gaokun-android中把local manifest里`bootable/gk3boot`的`revision`改为同一提交，并把`device/huawei/gaokun3`的`revision`改为包含新`gk3boot.lock`的本仓库提交；
 4. 在构建机的源码树中更新local manifest并`repo sync`，再运行`bash vendor/gaokun3-patches/scripts/prepare-tree.sh .`。
 
 安装器以submodule `installer/backend/third_party/gk3boot`引用gk3boot仓库，与这里分开更新。
 
-## ESP部署模式与条目格式
+## ESP上的布局与部署
 
-打包进`/vendor/boot/gk3boot/`的产物由`boot_control` HAL（开机完成时）与[`gaokun3-ota-postinstall.sh`](../bin/gaokun3-ota-postinstall.sh)（OTA升级时）根据属性`persist.vendor.gaokun3.gk3boot`（[`device.mk`](../device.mk)默认设为`action`）部署至ESP：
+gk3boot 0.4.0起采用两级布局，详见gk3boot仓库[README](https://github.com/gaokun3-dev/gk3boot/blob/main/README.md)的§2（ESP布局）与§7（Android侧集成）：
 
-| 属性值 | `boot_control` HAL（[`Gk3Boot.cpp`](../boot_control/Gk3Boot.cpp)，开机完成时） | OTA `postinstall`（[`gaokun3-ota-postinstall.sh`](../bin/gaokun3-ota-postinstall.sh)） |
-|---|---|---|
-| `off` / 未设置 | 清理全部`gk3boot-*`与`gk3prev-*`条目（含`gk3boot-tools.conf`）及`EFI/gk3boot/<ver>/`目录（保留`log/`） | 移除启动条目，目录留待新槽位HAL回收 |
-| `observe` | 部署本槽位版本，设`gk3.observe=1`（仅计算决策、不修改`misc`）；不生成`gk3boot-tools.conf` | 若ESP尚无入口则直接部署`+3`条目；若已有旧版则仅铺设目录与`.staged`标记（新`boot_x`带recovery而旧版不支持该结构时例外，见下） |
-| `action` | 部署本槽位版本，设`gk3.observe=0 gk3.dispatch=1`（扣减`tries_remaining`、自动回滚、启用BCB分派、写入GK3记录）；存在`fastboot.img`时一并生成`gk3boot-tools.conf` | 同上，并在首次部署或版本一致时同步生成`gk3boot-tools.conf` |
+- 外层（Visor或systemd-boot）只启动一个Android条目`loader/entries/gk3-android.conf`，它指向第一级`EFI/gk3boot/gk3boot.efi`（即本目录的`gk3boot-stage1.efi`）。
+- 第一级按GK3记录、指针文件`EFI/gk3boot/current`与登记文件`EFI/gk3boot/trial`，从`EFI/gk3boot/<version>/`中选出第二级加载；执行端`fastboot.img`在同一目录。
+- OTA时[`gaokun3-ota-postinstall.sh`](../bin/gaokun3-ota-postinstall.sh)把`/vendor/boot/gk3boot/`中的第二级与执行端写入新的版本目录，并登记试启动；从0.3.0布局迁移时，另写入第一级、`gk3-android.conf`与指针文件，并把旧入口条目改写为指向第一级。
+- `boot_control` HAL（[`Gk3Boot.cpp`](../boot_control/Gk3Boot.cpp)）在开机完成时提交或作废试启动、改写指针文件、回收不再需要的版本目录，并完成迁移后的清理。
 
-recovery放在boot镜像里（`BOARD_USES_RECOVERY_AS_BOOT`）时，只有二进制里带`androidboot.force_normal_boot`的`gk3boot.efi`能正常启动`boot_x`，旧版启动后进入的是recovery：
-
-- [`device.mk`](../device.mk)在本目录的`gk3boot.efi`不带该参数名时停止构建，避免打包旧版。
-- OTA `postinstall`在新`boot_x`带recovery时，先删除指向不带该参数名的入口的现役条目、`.staged`与`gk3prev`条目，再直接启用新版（`+8`条目，多于tries的7次）；新版没能部署时由已带该参数的直连条目启动新槽。
-
-ESP上常态最多保留两个版本目录（当前生效版本与`gk3prev`上一版本）；OTA写入新槽位后、新槽位首次开机完成前最多暂存三个版本（含`.staged`），待HAL激活新版本时自动回收最旧目录。
-
-生成的BLS启动项格式如下：
-
-```text
-# gk3boot-android-<slot>.conf
-title      Android                          （observe模式为"Android (gk3boot observe)"，上一版为"Android (previous loader)"）
-version    gk3boot-<ver>
-sort-key   0gk3                             （上一版为0gk3prev，均排在直连条目zandroid<x>之前）
-efi        /EFI/gk3boot/<ver>/gk3boot.efi
-options    gk3.observe=0 gk3.hint=<x> gk3.dispatch=1  （observe模式为gk3.observe=1 gk3.hint=<x>）
-
-# gk3boot-tools.conf（菜单手动进入fastboot执行端）
-title      Android fastboot / boot menu
-version    gk3boot-<ver>
-sort-key   0gk3tools
-efi        /EFI/gk3boot/<ver>/gk3boot.efi
-options    gk3.action=fastboot
-```
+原先按属性`persist.vendor.gaokun3.gk3boot`（`off`、`observe`、`action`）选择部署方式的做法已删除；观察模式只保留为条目选项`gk3.observe=1`，供调试使用。

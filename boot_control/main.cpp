@@ -8,6 +8,7 @@
  * that is the name the framework looks up.
  */
 
+#include "Bli.h"
 #include "BootControl.h"
 #include "Gk3Boot.h"
 
@@ -29,8 +30,8 @@ using aidl::android::hardware::boot::IBootControl;
 int main(int argc, char* argv[]) {
     android::base::InitLogging(argv, android::base::KernelLogger);
 
-    // 由on shutdown触发器调用以写入clean_poweroff标记，不注册binder服务也不启动后台线程。
-    if (argc > 1 && std::string(argv[1]) == "--gk3-mark-poweroff") return gaokun3::MarkPoweroffMain();
+    // 由on shutdown触发器调用（不注册binder服务也不启动后台线程）：必须交给gk3boot的重启写LoaderEntryOneShot。
+    if (argc > 1 && std::string(argv[1]) == "--gk3-shutdown") return gaokun3::ShutdownMain();
 
     ABinderProcess_setThreadPoolMaxThreadCount(0);
     std::shared_ptr<IBootControl> service = ndk::SharedRefBase::make<BootControl>();
@@ -49,7 +50,9 @@ int main(int argc, char* argv[]) {
     CHECK_EQ(status, STATUS_OK) << "Failed to add service " << instance << " " << status;
     LOG(INFO) << "IBootControl AIDL service running with " << slots << " slots";
 
-    // 在服务注册后启动gk3boot后台线程，避免阻塞update_verifier等早期HAL调用方。
+    // 在服务注册后启动后台线程，避免阻塞update_verifier等早期HAL调用方：启动管理器变量（属性导出与Parts的请求）、
+    // gk3boot的开机完成线程。
+    gaokun3::StartBli();
     gaokun3::StartBootCompletedWorker();
 
     ABinderProcess_joinThreadPool();

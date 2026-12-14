@@ -9,5 +9,4 @@ MountedEsp::MountedEsp(bool read_only) : lock_(Mu()) {
     mounted_ = getenv("GK3T_NOMOUNT") == nullptr;
 }
 MountedEsp::~MountedEsp() {}
-bool SetEspDefaultSlot(int) { return true; }
 }  // namespace gaokun3

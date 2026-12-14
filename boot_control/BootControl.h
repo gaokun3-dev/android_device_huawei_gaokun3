@@ -1,10 +1,9 @@
 /*
- * boot_control HAL for gaokun3.
+ * gaokun3的boot_control HAL。
  *
- * Structurally identical to hardware/interfaces/boot/aidl/default/BootControl.h
- * — every call still goes to libboot_control. The only difference is that the
- * two calls which change what the machine will boot next also mirror the slot
- * into systemd-boot's loader.conf. See Android.bp for the reasoning.
+ * 与hardware/interfaces/boot/aidl/default/BootControl.h相同，每个调用都交给libboot_control：
+ * 选槽由gk3boot读misc里的bootloader_control决定，HAL不再改写ESP上的任何配置。本机专有的工作
+ * 在同一进程的后台线程里完成，见Android.bp。
  *
  * Copyright (C) 2022 The Android Open Source Project
  * Copyright 2026 The gaokun-android contributors

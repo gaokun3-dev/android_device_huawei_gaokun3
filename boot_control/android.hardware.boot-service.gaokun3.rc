@@ -10,23 +10,152 @@ service vendor.boot-gaokun3 /vendor/bin/hw/android.hardware.boot-service.gaokun3
 on property:sys.boot_completed=1
     setprop vendor.gaokun3.boot.done 1
 
-# 双系统请求中转：Parts（system_app）仅能设置system_prop，由init触发条件匹配字面值后
-# 在vendor_init中转写至vendor_gaokun3_prop（vendor_init无法展开system_prop）。
-# Parts每次先置none再写目标值以保证重复请求仍能触发。
-on property:sys.gaokun3.bootreq=next_windows
-    setprop vendor.gaokun3.bootentry.request next_windows
+# 启动管理器请求中转（boot_control/Bli.cpp）：Parts（system_app）仅能设置system_prop，由init按字面值匹配后
+# 在vendor_init中转写至vendor_gaokun3_prop（vendor_init无法展开system_prop）。Parts每次先置none再写目标值，
+# 以保证重复请求仍能触发。共35个值：menu、oneshot_0…oneshot_15、default_0…default_15、default_android、default_clear。
+on property:sys.gaokun3.bootreq=menu
+    setprop vendor.gaokun3.bootentry.request menu
     setprop vendor.gaokun3.bootentry.ring 1
 
-on property:sys.gaokun3.bootreq=default_windows
-    setprop vendor.gaokun3.bootentry.request default_windows
+on property:sys.gaokun3.bootreq=oneshot_0
+    setprop vendor.gaokun3.bootentry.request oneshot_0
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_1
+    setprop vendor.gaokun3.bootentry.request oneshot_1
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_2
+    setprop vendor.gaokun3.bootentry.request oneshot_2
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_3
+    setprop vendor.gaokun3.bootentry.request oneshot_3
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_4
+    setprop vendor.gaokun3.bootentry.request oneshot_4
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_5
+    setprop vendor.gaokun3.bootentry.request oneshot_5
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_6
+    setprop vendor.gaokun3.bootentry.request oneshot_6
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_7
+    setprop vendor.gaokun3.bootentry.request oneshot_7
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_8
+    setprop vendor.gaokun3.bootentry.request oneshot_8
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_9
+    setprop vendor.gaokun3.bootentry.request oneshot_9
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_10
+    setprop vendor.gaokun3.bootentry.request oneshot_10
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_11
+    setprop vendor.gaokun3.bootentry.request oneshot_11
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_12
+    setprop vendor.gaokun3.bootentry.request oneshot_12
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_13
+    setprop vendor.gaokun3.bootentry.request oneshot_13
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_14
+    setprop vendor.gaokun3.bootentry.request oneshot_14
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=oneshot_15
+    setprop vendor.gaokun3.bootentry.request oneshot_15
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_0
+    setprop vendor.gaokun3.bootentry.request default_0
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_1
+    setprop vendor.gaokun3.bootentry.request default_1
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_2
+    setprop vendor.gaokun3.bootentry.request default_2
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_3
+    setprop vendor.gaokun3.bootentry.request default_3
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_4
+    setprop vendor.gaokun3.bootentry.request default_4
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_5
+    setprop vendor.gaokun3.bootentry.request default_5
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_6
+    setprop vendor.gaokun3.bootentry.request default_6
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_7
+    setprop vendor.gaokun3.bootentry.request default_7
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_8
+    setprop vendor.gaokun3.bootentry.request default_8
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_9
+    setprop vendor.gaokun3.bootentry.request default_9
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_10
+    setprop vendor.gaokun3.bootentry.request default_10
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_11
+    setprop vendor.gaokun3.bootentry.request default_11
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_12
+    setprop vendor.gaokun3.bootentry.request default_12
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_13
+    setprop vendor.gaokun3.bootentry.request default_13
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_14
+    setprop vendor.gaokun3.bootentry.request default_14
+    setprop vendor.gaokun3.bootentry.ring 1
+
+on property:sys.gaokun3.bootreq=default_15
+    setprop vendor.gaokun3.bootentry.request default_15
     setprop vendor.gaokun3.bootentry.ring 1
 
 on property:sys.gaokun3.bootreq=default_android
     setprop vendor.gaokun3.bootentry.request default_android
     setprop vendor.gaokun3.bootentry.ring 1
 
-# 默认系统为Windows时，关机前写入clean_poweroff标记以便下次冷开机进入Windows。
-# init在收到sys.powerctl后先执行shutdown触发器再进入shutdown_done；直接exec HAL二进制
-# 使其经init_daemon_domain落入hal_bootctl_default域，满足misc写权限的SELinux约束。
+on property:sys.gaokun3.bootreq=default_clear
+    setprop vendor.gaokun3.bootentry.request default_clear
+    setprop vendor.gaokun3.bootentry.ring 1
+
+# 必须交给gk3boot的重启（misc里有待执行的BCB、新槽验证中或OTA装好等着启动）写LoaderEntryOneShot，这次重启回到
+# Android；其余的重启与关机不写，下次开机进入启动管理器的默认项。
+# init在收到sys.powerctl后先执行shutdown触发器再进入shutdown_done；直接exec HAL二进制使其经init_daemon_domain
+# 进入hal_bootctl_default域（efivarfs的读写权限在该域）。
 on shutdown
-    exec - root root -- /vendor/bin/hw/android.hardware.boot-service.gaokun3 --gk3-mark-poweroff
+    exec - root root -- /vendor/bin/hw/android.hardware.boot-service.gaokun3 --gk3-shutdown

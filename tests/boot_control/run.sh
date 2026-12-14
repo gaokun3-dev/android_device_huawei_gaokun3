@@ -1,27 +1,33 @@
 #!/bin/bash
-# boot_control HAL 开机完成线程（device/huawei/gaokun3/boot_control/Gk3Boot.cpp）的主机场景测试。
+# boot_control HAL（device/huawei/gaokun3/boot_control/）的主机场景测试。
 #
 #   bash tests/boot_control/run.sh
 #
 # libgk3core的源码：在crDroid源码树中为bootable/gk3boot；单独检出本仓库时用GK3BOOT=<gk3boot仓库>指定，
 # 版本与prebuilt-gk3boot/gk3boot.lock的commit相同。
-# 产物放在${GK3_TEST_OUT:-${TMPDIR:-/tmp}/gaokun3-tests}/boot_control，postinstall测试的交叉一节会用到。
+# 产物放在${GK3_TEST_OUT:-${TMPDIR:-/tmp}/gaokun3-tests}/boot_control（含gk3boot的gk3-misc），postinstall测试的交叉一节会用到。
 #
-# 做法：把 Gk3Boot.cpp 原样编成主机程序 —— 只把三个设备路径（/vendor/boot/gk3boot/、
-# /dev/block/by-name/misc、ESP 挂载点 /mnt/gaokun3_esp）用 sed 换成测试目录；libbase 用 stub/ 里的
-# 最小桩（属性是一张表，WaitForProperty 轮询它）；EspSlot 换成 espstub.cpp（不真挂载、只数挂了几次只读 /
-# 读写）；bionic 有、macOS 没有的 O_DIRECT / TEMP_FAILURE_RETRY 由 shim.h 补。ASan + UBSan。
-# 场景（S1–S14）覆盖：零写入（只读挂）、首次部署、bless、清 streak 与事件、升级轮换成 gk3prev、
-# 未祝福的旧版不升格、模式切换、.staged 激活、OTA 回滚丢弃 .staged、off 撤除、实验条目与 log/ 不回收、
-# 非法模式、缺直连条目、vendor 没带入口、观察模式的 cmdline fallback、ESP 挂不上。
-# S15–S23：执行端 fastboot.img（随入口部署 / 轮换 / 整目录回收、坏了重写、空间不够或不是 gzip 时不挡入口、
-# vendor 不带时删同版本目录里陈旧的那份）与非默认条目 gk3boot-tools.conf（只在 action + 执行端就位时部署、
-# 跟着现役换版本、observe / off 时删、指着旧目录时改回来）。ESP 剩余空间用 shim.h 的 GK3T_ESP_FREE_KB 假装。
+# 做法：把 HAL 的源码原样编成主机程序 —— 只把设备路径（/dev/block/by-name/misc、ESP 挂载点 /mnt/gaokun3_esp、
+# /sys/firmware/efi/efivars）用 sed 换成测试目录；libbase 用 stub/ 里的最小桩（属性是一张表，WaitForProperty 轮询它）；
+# EspSlot 换成 espstub.cpp（不真挂载、只数挂了几次只读 / 读写）；主机 libc 可能没有的 O_DIRECT / TEMP_FAILURE_RETRY
+# 由 shim.h 补。ASan + UBSan，报告写进 $B/san.*，最后检查一个也没有。HAL 用到 <linux/fs.h>，只能在 Linux 上编。
+# 假 efivarfs 是一个目录（EfiVars.h 的 kEfiVarsDir 换成 $T/efivars），文件按"4 字节属性 + 数据"存放；shim.h 把
+# FS_IOC_GETFLAGS / SETFLAGS 换成记录调用次数的桩，用文件的写权限位表示 immutable。
 #
-# S24–S30（S15 双系统）：windows / loader_replaced / default / default_pending / menu 的导出（只读）、请求线程
-# （next_windows / default_windows / default_android，ring → ack，没有 Windows / 没有记录 / ESP 挂不上 / 不认识的请求）、
-# 关机标记 --gk3-mark-poweroff（重启、非动作模式、直连、默认 Android、未应用的 set_default、没有记录）、新事件进 notify。
-# ⚠️ 测的是逻辑，不是 Android：SELinux、真 vfat（大小写、rename 覆盖）、O_DIRECT 对齐、属性服务都要上机看。
+# R：开机完成时 GK3 记录第二级版本块的判定（提交、作废后标失败并保留 trial_ver、不动、失败时不改记录且不论是否经第一级、
+#    失败时照样接管、记录丢了版本块时接管），指针文件补写，登记文件按 req_id 删除或保留，版本目录回收（保留当前版本、
+#    进行中的试启动、未采纳的登记、条目里任何地方提到的 /EFI/gk3boot/<ver>/；不经第一级时不回收），失败的试启动目录不论是否
+#    经第一级都删除（当前版本、指针、未采纳的登记、条目提到的除外；记录里的 FAILED 保留），清 streak 与事件、通知名单，
+#    正常开机只读挂一次、零写入。
+# M：从旧布局迁移之后的清理（loader.conf 只删我们的 default 行且其余字节不变、先于删条目；旧条目、直连条目（linux 行
+#    改过的保留）、救援与 recovery 条目、ESP 副本、空的 <mid>/、旧布局的 LoaderEntryDefault），gk3-android.conf 缺失或
+#    不能经第一级启动时不清理（判定用例在 android-entry-cases.sh，与 postinstall 的测试共用），清理之后同一次开机回收旧版本目录。
+# B：启动管理器变量：开机不写 OneShot、重启时只在必须交给 gk3boot（BCB 待执行、当前槽未标成功、下次开机启动另一槽）时写、五类请求、android-pending（BCB 非空、当前槽未标成功）、
+#    no-bli、缺功能位、序号越界、immutable 桩被调用、超过 91 字节的 ID 跳过、不认识的请求、写失败与 efivarfs 没挂上。
+# P：属性导出（HAL 启动后与开机完成后），rc 的 35 个触发器与 on shutdown。
+# V：EfiVars（efivarfs 上的变量读写）。E：另编一个小程序测找 ESP 的规则（真的 EspSlot.cpp，块设备换成目录、
+#    mount 换成 espshim.h 的桩）。
+# ⚠️ 测的是逻辑，不是 Android：SELinux、真 vfat（大小写、rename 覆盖）、真 efivarfs、O_DIRECT 对齐、属性服务都要上机看。
 set -eu
 H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DT=$(cd "$H/../.." && pwd)                                    # device/huawei/gaokun3
@@ -32,309 +38,654 @@ if [ -z "$G" ]; then
 fi
 [ -n "$G" ] && [ -f "$G/core/include/gk3core.h" ] ||
     { echo "未找到gk3boot的源码（core/include/gk3core.h）：用GK3BOOT=<gk3boot仓库>指定，版本见prebuilt-gk3boot/gk3boot.lock"; exit 2; }
+grep -q gk3_s1_decide "$G/core/include/gk3core.h" ||
+    { echo "$G 的 libgk3core 没有两级加载的接口（gk3_s1_decide）：要 0.4.0 或更新的 gk3boot"; exit 2; }
 B=${GK3_TEST_OUT:-${TMPDIR:-/tmp}/gaokun3-tests}/boot_control; T=$B/t; D=$B/driver
-rm -rf "$B"; mkdir -p "$B/src"
+rm -rf "$B"; mkdir -p "$B/src" "$B/core" "$B/misc"
 BC=$DT/boot_control
-sed -e "s#\"/vendor/boot/gk3boot/#\"$T/vendor/boot/gk3boot/#g" -e "s#\"/dev/block/by-name/misc\"#\"$T/misc.img\"#" \
-    "$BC/Gk3Boot.cpp" > "$B/src/Gk3Boot.cpp"
-[ "$(grep -c "$T" "$B/src/Gk3Boot.cpp")" -ge 3 ] || { echo "路径替换没生效（Gk3Boot.cpp 里的常量改名了？）"; exit 1; }
+sed -e "s#\"/dev/block/by-name/misc\"#\"$T/misc.img\"#" "$BC/Gk3Boot.cpp" > "$B/src/Gk3Boot.cpp"
+grep -q "$T/misc.img" "$B/src/Gk3Boot.cpp" || { echo "Gk3Boot.cpp 的 misc 路径替换没生效（常量改名了？）"; exit 1; }
 sed -e "s#\"/mnt/gaokun3_esp\"#\"$T/esp\"#" "$BC/EspSlot.h" > "$B/src/EspSlot.h"
 grep -q "$T/esp" "$B/src/EspSlot.h" || { echo "EspSlot.h 的 kEspRoot 替换没生效"; exit 1; }
 cp "$BC/Gk3Boot.h" "$B/src/"
+sed -e "s#\"/sys/firmware/efi/efivars\"#\"$T/efivars\"#" "$BC/EfiVars.h" > "$B/src/EfiVars.h"
+grep -q "$T/efivars" "$B/src/EfiVars.h" || { echo "EfiVars.h 的 kEfiVarsDir 替换没生效"; exit 1; }
+cp "$BC/EfiVars.cpp" "$BC/Bli.cpp" "$BC/Bli.h" "$B/src/"
+CF=(-std=gnu17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -I"$G/core/include")
 for f in "$G"/core/src/*.c; do
-    clang -std=gnu17 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -I"$G/core/include" -c "$f" -o "$B/$(basename "$f" .c).o"
+    clang "${CF[@]}" -c "$f" -o "$B/core/$(basename "$f" .c).o"
 done
-CXXF=(-std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined
+# gk3boot 的 gk3-misc（init / dump），postinstall 测试的交叉一节用它初始化与检查 misc
+clang "${CF[@]}" -c "$G/misc/gk3-misc.c" -o "$B/misc/gk3-misc.o"
+clang "$B/misc/gk3-misc.o" "$B"/core/*.o -o "$B/gk3-misc"
+# 与 Soong 一样用 gnu++20（GNU 模式下 linux 等是预定义宏）
+CXXF=(-std=gnu++20 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined
       -include "$H/shim.h" -I"$H/stub" -I"$B/src" -I"$G/core/include")
-clang++ "${CXXF[@]}" -c "$B/src/Gk3Boot.cpp" -o "$B/Gk3Boot.o"
-clang++ "${CXXF[@]}" -c "$H/espstub.cpp" -o "$B/espstub.o"
-clang++ "${CXXF[@]}" -c "$H/driver.cpp" -o "$B/driver.o"
-clang++ -fsanitize=address,undefined "$B"/*.o -o "$D"
+for f in "$B/src/Gk3Boot.cpp" "$B/src/EfiVars.cpp" "$B/src/Bli.cpp" "$H/espstub.cpp" "$H/driver.cpp"; do
+    clang++ "${CXXF[@]}" -c "$f" -o "$B/$(basename "$f" .cpp).o"
+done
+clang++ -fsanitize=address,undefined "$B"/*.o "$B"/core/*.o -o "$D"
+# E 组：真的 EspSlot.cpp（找 ESP 的规则），块设备与挂载点换成测试目录，mount / umount 换成 espshim.h 的桩
+mkdir -p "$B/esrc"
+sed -e "s#\"/dev/block#\"$T/dev/block#g" -e "s#\"/mnt/gaokun3_esp_probe\"#\"$T/mnt/probe\"#" "$BC/EspSlot.cpp" > "$B/esrc/EspSlot.cpp"
+[ "$(grep -c "$T/" "$B/esrc/EspSlot.cpp")" -ge 5 ] || { echo "EspSlot.cpp 的路径替换没生效"; exit 1; }
+sed -e "s#\"/mnt/gaokun3_esp\"#\"$T/mnt/esp\"#" "$BC/EspSlot.h" > "$B/esrc/EspSlot.h"
+EXXF=(-std=gnu++20 -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -fsanitize=address,undefined
+      -include "$H/espshim.h" -I"$H/stub" -I"$B/esrc")
+clang++ "${EXXF[@]}" -c "$B/esrc/EspSlot.cpp" -o "$B/esrc/EspSlot.o"
+clang++ "${EXXF[@]}" -c "$H/espdrv.cpp" -o "$B/esrc/espdrv.o"
+clang++ -fsanitize=address,undefined "$B/esrc/EspSlot.o" "$B/esrc/espdrv.o" -o "$B/espdrv"
+export ASAN_OPTIONS="log_path=$B/san" UBSAN_OPTIONS="log_path=$B/san:print_stacktrace=1"
 set +e
-MID=8a29534fa802480d9fbb71aa18c01d7b
 PASS=0; FAIL=0
-md5q() { if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
+md5q() { md5sum "$1" | cut -d' ' -f1; }
 ok()  { echo "  ✓ $*"; PASS=$((PASS+1)); }
 bad() { echo "  ✗ $*"; FAIL=$((FAIL+1)); }
 chk() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-fresh() {   # 全新：直连 a/b、vendor 版本 $1（空 = vendor 没带 gk3boot）、misc 无记录
-    rm -rf "$T"; mkdir -p "$T/esp/loader/entries" "$T/esp/EFI/BOOT"
-    for s in a b; do printf 'title crDroid\nsort-key zandroid%s\nlinux /%s/android/slot_%s/Image\n' $s $MID $s > "$T/esp/loader/entries/$MID-android-$s.conf"; done
-    vendor "$1"
+MID=8a29534fa802480d9fbb71aa18c01d7b
+S1=0.4.0                                   # 第一级的版本串（ro.boot.gk3boot.s1，非空即经第一级）
+GD=$T/esp/EFI/gk3boot; TE=$T/esp/loader/entries
+fresh() {   # 新布局：第一级、gk3-android.conf、版本目录 $@（各带 gk3boot.efi 与 fastboot.img），misc 全零（无记录）
+    local v
+    rm -rf "$T"; mkdir -p "$TE" "$GD" "$T/efivars"
+    printf 'MZ gk3boot-stage1 %s' "$S1" > "$GD/gk3boot.efi"
+    printf 'title      Android\nsort-key   0gk3\nefi        /EFI/gk3boot/gk3boot.efi\n' > "$TE/gk3-android.conf"
+    for v in "$@"; do vdir "$v"; done
     "$D" nomisc "$T/misc.img"
 }
-vendor() {
-    rm -rf "$T/vendor"
-    [ -n "$1" ] || return 0
-    mkdir -p "$T/vendor/boot/gk3boot"
-    { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' "${2:-x}"; } > "$T/vendor/boot/gk3boot/gk3boot.efi"
-    echo "$1" > "$T/vendor/boot/gk3boot/version"
-}
-vfb() {   # vfb <KB> [填充字符]：给 vendor 加一份执行端 fastboot.img（gzip 魔数开头）
-    { printf '\037\213\010'; head -c $(($1 * 1024)) /dev/zero | tr '\0' "${2:-f}"; } > "$T/vendor/boot/gk3boot/fastboot.img"
-}
-run() {   # run <mode> <entry> [event]
-    { echo "persist.vendor.gaokun3.gk3boot=$1"; [ -n "$2" ] && echo "ro.boot.gk3boot.entry=$2"; [ -n "${3:-}" ] && echo "ro.boot.gk3boot.event=$3"
-      [ -n "${XPROPS:-}" ] && printf '%s\n' $XPROPS; } > "$T/props"
-    OUT=$(GK3T_PROPS="$T/props" "$D" run 2>"$T/log"); echo "$OUT" | sed 's/^/    /'
+vdir() { mkdir -p "$GD/$1"; printf 'MZ gk3boot %s gk3.s1abi=' "$1" > "$GD/$1/gk3boot.efi"; printf '\037\213 fastboot %s' "$1" > "$GD/$1/fastboot.img"; }
+cur() { printf '%s\n' "$1" > "$GD/current"; }
+trialf() { printf 'GK3TRIAL 1\nversion=%s\nslot=%s\ntries=3\nid=%s\n' "$1" "$2" "$3" > "$GD/trial"; }   # 登记文件（规格4.5）
+rec() { "$D" mkmisc "$T/misc.img" 0; "$D" s2set "$T/misc.img" "$@"; }
+boot() {   # boot <s1> <dir> <trial 0|1> <a|b> [属性=值 …]：本次开机的 ro.boot.*，跑开机完成线程
+    { [ -n "$1" ] && echo "ro.boot.gk3boot.s1=$1"; [ -n "$2" ] && echo "ro.boot.gk3boot.dir=$2"
+      [ "$3" = 1 ] && echo "ro.boot.gk3boot.trial=1"; echo "ro.boot.slot_suffix=_$4"; shift 4; printf '%s\n' "$@"; } > "$T/props"
+    OUT=$(GK3T_PROPS="$T/props" "$D" run 2>"$T/log"); RC=$?; echo "$OUT" | sed 's/^/    /'
 }
 p() { echo "$OUT" | sed -n "s/^bootentry\.$1=//p"; }
 mounts() { echo "$OUT" | sed -n 's/^mounts: //p'; }
-ls_e() { (cd "$T/esp/loader/entries" && ls | grep -E '^gk3' | tr '\n' ' '); }
-snap() { (cd "$T/esp" && find . -type f | LC_ALL=C sort | while read -r f; do md5q "$f"; echo " $f"; done); }
+s2() { "$D" dump "$T/misc.img" | sed -n 's/^s2: //p'; }
+s2f() { s2 | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+evs() { "$D" dump "$T/misc.img" | sed -n 's/^  ev //p'; }
+gls() { (cd "$GD" && LC_ALL=C ls | tr '\n' ' '); }
+snap() { (cd "$T/esp" && find . \( -type f -o -type l \) | LC_ALL=C sort | while read -r f; do md5q "$f"; echo " $f"; done; find . -type d | LC_ALL=C sort); }
+efhex() { "$D" efv-hex "$1"; }
 
-echo "═ S1 off、什么都没部署、直连开机、misc 无记录 ⇒ 只读挂、零写入"
-fresh V1; S0=$(snap); run off ""
-chk "mode=off via=direct bypassed=0" '[ "$(p mode)" = off ] && [ "$(p via)" = direct ] && [ "$(p bypassed)" = 0 ]'
-chk "只读挂一次、没有读写挂" '[ "$(mounts)" = "ro=1 rw=0" ]'
-chk "ESP 一字未改" '[ "$(snap)" = "$S0" ]'
-chk "streak 为空（无记录）、notify 空、error 空" '[ -z "$(p streak)" ] && [ -z "$(p notify)" ] && [ -z "$(p error)" ]'
-chk "done 有值" '[ -n "$(p done)" ]'
+echo "═ R1 试启动 V1（登记 _b）经第一级走到开机完成 ⇒ 提交：cur_ver=V1、清空试启动；指针改成 V1、删登记文件、回收 V0"
+fresh V0 V1; cur V0; trialf V1 b 1111111111111111
+rec cur=V0 trial=V1 state=1 left=2 slot=b req=1111111111111111
+boot $S1 V1 1 b
+chk "版本块：cur=V1、state=none、trial 空、left 0、slot any、req_id 不变" '[ "$(s2)" = "cur=V1 state=none trial= left=0 slot=any req=1111111111111111 last=0" ]'
+chk "指针文件 = \"V1\\n\"" '[ "$(od -An -c "$GD/current" | tr -d " ")" = "V1\\n" ]'
+chk "登记文件删除、V0 回收、V1 与第一级在" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "V1 current gk3boot.efi " ]'
+chk "读写挂一次、notify 空、error 空、没有新事件" '[ "$(mounts)" = "ro=1 rw=1" ] && [ -z "$(p notify)" ] && [ -z "$(p error)" ] && [ -z "$(evs)" ]'
 
-echo "═ S2 设成 observe 重启（直连开机）⇒ 部署 V1、两个 +3 条目"
-run observe ""
-chk "mode=observe version=V1" '[ "$(p mode)" = observe ] && [ "$(p version)" = V1 ]'
-chk "条目 = gk3boot-android-{a,b}+3.conf" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf " ]'
-chk "二进制与 vendor 相同" 'cmp -s "$T/esp/EFI/gk3boot/V1/gk3boot.efi" "$T/vendor/boot/gk3boot/gk3boot.efi"'
-chk "条目内容（observe、hint、sort-key、efi）" 'grep -q "^options    gk3.observe=1 gk3.hint=b$" "$T/esp/loader/entries/gk3boot-android-b+3.conf" && grep -q "^sort-key   0gk3$" "$T/esp/loader/entries/gk3boot-android-b+3.conf" && grep -q "^efi        /EFI/gk3boot/V1/gk3boot.efi$" "$T/esp/loader/entries/gk3boot-android-b+3.conf"'
-chk "bypassed=0（部署之前没有入口）" '[ "$(p bypassed)" = 0 ]'
-chk "读写挂一次" '[ "$(mounts)" = "ro=1 rw=1" ]'
-chk "没有残留 .new" '! find "$T/esp" -name "*.new" | grep -q .'
+echo "═ R1b 下一次开机（第一级加载当前版本 V1）⇒ 只读挂一次、ESP 与 misc 都没变"
+S0=$(snap); M0=$(md5q "$T/misc.img"); boot $S1 V1 0 b
+chk "只读挂一次、ESP 与 misc 都没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
 
-echo "═ S3 经 gk3boot-android-b+2-1 开机（systemd-boot 改过名）、GK3 streak=3、有未通知的 fallback ⇒ bless + 清零 + 通知"
-mv "$T/esp/loader/entries/gk3boot-android-b+3.conf" "$T/esp/loader/entries/gk3boot-android-b+2-1.conf"
-"$D" mkmisc "$T/misc.img" 3 bcb_ignored fallback:notified fallback
-run observe gk3boot-android-b+2-1.conf
-chk "bless：b 去掉计数，a 仍是 +3" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b.conf " ]'
-chk "via=gk3boot streak=3 notify=fallback" '[ "$(p via)" = gk3boot ] && [ "$(p streak)" = 3 ] && [ "$(p notify)" = fallback ]'
-"$D" dump "$T/misc.img" > "$T/dump"; sed 's/^/    /' "$T/dump"
-chk "misc：streak=0、三条事件全部已通知、同块里记录之后的字节原样" 'grep -q "streak=0" "$T/dump" && ! grep -q "notified=0" "$T/dump" && grep -q "preserved: yes" "$T/dump"'
+echo "═ R2 登记的槽为“不限”（0xFF）⇒ 任一槽上都提交"
+fresh V0 V1; cur V0; rec cur=V0 trial=V1 state=1 left=0 slot=any req=2222222222222222
+boot $S1 V1 1 a
+chk "cur=V1、state=none" '[ "$(s2f cur)" = V1 ] && [ "$(s2f state)" = none ]'
 
-echo "═ S3b 同一状态再开一次（已祝福、streak 已是 0）⇒ 零写入"
-S0=$(snap); M0=$(md5q "$T/misc.img"); run observe gk3boot-android-b.conf
-chk "只读挂、ESP 与 misc 都没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
-chk "notify 空、streak=0" '[ -z "$(p notify)" ] && [ "$(p streak)" = 0 ]'
+echo "═ R3 试启动开机，但加载的目录 V2 不是登记的 V1 ⇒ 作废：state=2、left=0、trial_ver 保留，事件 15（aux 6），通知 gk3boot_rollback"
+fresh V0 V1 V2; cur V0; trialf V1 b 3333333333333333
+rec cur=V0 trial=V1 state=1 left=2 slot=b req=3333333333333333
+boot $S1 V2 1 b
+chk "版本块：cur=V0 state=failed trial=V1 left=0 slot=b" '[ "$(s2)" = "cur=V0 state=failed trial=V1 left=0 slot=b req=3333333333333333 last=0" ]'
+chk "事件 s2_trial_failed slot=1 aux=6、已通知；notify=gk3boot_rollback" '[ "$(evs)" = "seq=1 s2_trial_failed slot=1 aux=6 notified=1" ] && [ "$(p notify)" = gk3boot_rollback ]'
+chk "登记文件删除（已采纳、没有进行中的试启动）；作废的 V1 目录删除，其余不回收（这次加载的不是当前版本）" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "V0 V2 current gk3boot.efi " ]'
 
-echo "═ S4 OTA 到带 V2 的系统（新槽 vendor = V2）⇒ V1（祝福过）变 gk3prev，V2 +3"
-vendor V2 y; run observe gk3boot-android-b.conf
-chk "条目 = gk3boot +3 ×2、gk3prev ×2" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf gk3prev-android-a.conf gk3prev-android-b.conf " ]'
-chk "gk3prev 指向 V1、sort-key 0gk3prev、title" 'grep -q "^efi        /EFI/gk3boot/V1/gk3boot.efi$" "$T/esp/loader/entries/gk3prev-android-a.conf" && grep -q "^sort-key   0gk3prev$" "$T/esp/loader/entries/gk3prev-android-a.conf" && grep -q "^title      Android (previous loader)$" "$T/esp/loader/entries/gk3prev-android-a.conf"'
-chk "V1、V2 两个目录都在" '[ -f "$T/esp/EFI/gk3boot/V1/gk3boot.efi" ] && [ -f "$T/esp/EFI/gk3boot/V2/gk3boot.efi" ]'
-chk "mode=observe version=V2" '[ "$(p mode)" = observe ] && [ "$(p version)" = V2 ]'
+echo "═ R3b 版本相符、槽不符（登记 _a、这次 _b）⇒ 同样作废"
+fresh V0 V1; cur V0; rec cur=V0 trial=V1 state=1 left=1 slot=a req=3434343434343434
+boot $S1 V1 1 b
+chk "state=failed trial=V1、事件 slot=0 aux=6" '[ "$(s2f state)" = failed ] && [ "$(s2f trial)" = V1 ] && [ "$(evs)" = "seq=1 s2_trial_failed slot=0 aux=6 notified=1" ]'
+chk "作废的 V1 目录删除（这次正是从它启动的）、V0 与指针不动" '[ "$(gls)" = "V0 current gk3boot.efi " ] && [ "$(cat "$GD/current")" = V0 ]'
 
-echo "═ S5 V2 还没被祝福（全带计数）就又来 V3 ⇒ 不升格 V2，gk3prev 仍是 V1，V2 目录被回收"
-vendor V3 z; run observe ""
-chk "gk3prev 仍指 V1" 'grep -q "/EFI/gk3boot/V1/" "$T/esp/loader/entries/gk3prev-android-b.conf"'
-chk "现役 V3 +3" 'grep -q "/EFI/gk3boot/V3/" "$T/esp/loader/entries/gk3boot-android-a+3.conf"'
-chk "V2 目录没了，V1、V3 在" '[ ! -e "$T/esp/EFI/gk3boot/V2" ] && [ -d "$T/esp/EFI/gk3boot/V1" ] && [ -d "$T/esp/EFI/gk3boot/V3" ]'
-chk "bypassed=1（入口在、这次直连）" '[ "$(p bypassed)" = 1 ]'
+echo "═ R4 试启动进行中、这次不经第一级（例如经旧条目进来的 0.3.0）⇒ 记录不动，登记文件与试启动目录都留着，零写入"
+fresh V0 V1; cur V0; trialf V1 b 4444444444444444
+rec cur=V0 trial=V1 state=1 left=1 slot=b req=4444444444444444
+S0=$(snap); M0=$(md5q "$T/misc.img"); boot "" "" 0 b ro.boot.bootloader=gk3boot-0.3.0
+chk "misc 与 ESP 都没变、只读挂一次" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
 
-echo "═ S6 同一版本 observe → action ⇒ 重写 +3、gk3.observe=0、title Android；gk3prev 不动"
-mv "$T/esp/loader/entries/gk3boot-android-a+3.conf" "$T/esp/loader/entries/gk3boot-android-a+1-2.conf"
-run action gk3boot-android-a+1-2.conf
-chk "条目 = +3 ×2 + gk3prev ×2" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf gk3prev-android-a.conf gk3prev-android-b.conf " ]'
-chk "options gk3.observe=0 + gk3.dispatch=1、title Android" 'grep -q "^options    gk3.observe=0 gk3.hint=a gk3.dispatch=1$" "$T/esp/loader/entries/gk3boot-android-a+3.conf" && grep -q "^title      Android$" "$T/esp/loader/entries/gk3boot-android-a+3.conf"'
-chk "gk3prev 仍指 V1" 'grep -q "/EFI/gk3boot/V1/" "$T/esp/loader/entries/gk3prev-android-a.conf"'
+echo "═ R4b 试启动进行中、这次经第一级加载的是当前版本 V0（没有试启动）⇒ 不动试启动、不接管；回收时保留进行中的 V1"
+boot $S1 V0 0 b
+chk "misc 与 ESP 都没变、只读挂一次" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+boot $S1 V2 0 b
+chk "经第一级加载了别的目录 V2（不是试启动）⇒ 试启动进行中，不接管" '[ "$(md5q "$T/misc.img")" = "$M0" ]'
 
-echo "═ S7 postinstall 留下的 .staged（V4）+ 新槽 vendor = V4 ⇒ 激活：V3 祝福过 → gk3prev，V4 +3，.staged 没了"
-mv "$T/esp/loader/entries/gk3boot-android-a+3.conf" "$T/esp/loader/entries/gk3boot-android-a.conf"   # V3 在 a 上被祝福过
-mkdir -p "$T/esp/EFI/gk3boot/V4"; vendor V4 w; cp "$T/vendor/boot/gk3boot/gk3boot.efi" "$T/esp/EFI/gk3boot/V4/"
-for s in a b; do printf 'title Android\nsort-key 0gk3\nefi /EFI/gk3boot/V4/gk3boot.efi\noptions gk3.observe=0 gk3.hint=%s\n' $s > "$T/esp/loader/entries/gk3boot-android-$s.conf.staged"; done
-run action gk3boot-android-a.conf
-chk "条目 = +3 ×2 + gk3prev ×2，没有 .staged" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf gk3prev-android-a.conf gk3prev-android-b.conf " ]'
-chk "gk3prev → V3、现役 → V4" 'grep -q "/EFI/gk3boot/V3/" "$T/esp/loader/entries/gk3prev-android-a.conf" && grep -q "/EFI/gk3boot/V4/" "$T/esp/loader/entries/gk3boot-android-b+3.conf"'
-chk "V1 目录被回收（不再有人引用），V3、V4 在" '[ ! -e "$T/esp/EFI/gk3boot/V1" ] && [ -d "$T/esp/EFI/gk3boot/V3" ] && [ -d "$T/esp/EFI/gk3boot/V4" ]'
+echo "═ R5 记录里是已失败的 V1（trial_state=2），经第一级加载当前版本 V0 ⇒ 记录不改；删登记文件、回收 V1 目录"
+fresh V0 V1; cur V0; trialf V1 b 5555555555555555
+rec cur=V0 trial=V1 state=2 left=0 slot=b req=5555555555555555
+M0=$(md5q "$T/misc.img"); boot $S1 V0 0 b
+chk "misc 逐字节不变（FAILED 与 trial_ver 保留）" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(s2f state)" = failed ] && [ "$(s2f trial)" = V1 ]'
+chk "登记文件删除、V1 目录回收" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "V0 current gk3boot.efi " ]'
 
-echo "═ S8 OTA 回滚：盘上有 V9 的 .staged，而跑的系统是 V4 ⇒ 删 .staged、回收 V9，现役 V4 不动"
-mv "$T/esp/loader/entries/gk3boot-android-a+3.conf" "$T/esp/loader/entries/gk3boot-android-a.conf"
-mkdir -p "$T/esp/EFI/gk3boot/V9"; echo x > "$T/esp/EFI/gk3boot/V9/gk3boot.efi"
-for s in a b; do printf 'efi /EFI/gk3boot/V9/gk3boot.efi\noptions gk3.observe=0\n' > "$T/esp/loader/entries/gk3boot-android-$s.conf.staged"; done
-run action gk3boot-android-a.conf
-chk "没有 .staged、V9 没了、现役仍 V4（a 已祝福、b +3）" '! ls "$T/esp/loader/entries" | grep -q staged && [ ! -e "$T/esp/EFI/gk3boot/V9" ] && [ "$(ls_e)" = "gk3boot-android-a.conf gk3boot-android-b+3.conf gk3prev-android-a.conf gk3prev-android-b.conf " ]'
+echo "═ R5b 从 0.3.0 迁移时 V1 失败、第一级按指针回到 0.3.0（不传 s1）⇒ 记录不改；删登记文件与失败的 V1 目录，不回收别的、不动指针"
+fresh 0.3.0 V1; cur 0.3.0; trialf V1 b 5656565656565656
+rec trial=V1 state=2 left=0 slot=b req=5656565656565656
+M0=$(md5q "$T/misc.img"); boot "" "" 0 b ro.boot.bootloader=gk3boot-0.3.0
+chk "misc 不变、FAILED 保留" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(s2f state)" = failed ] && [ "$(s2f trial)" = V1 ]'
+chk "登记文件与 V1 目录删除；0.3.0 在、指针仍是 0.3.0；读写挂一次" '[ ! -e "$GD/trial" ] && [ "$(gls)" = "0.3.0 current gk3boot.efi " ] && [ "$(cat "$GD/current")" = 0.3.0 ] && [ "$(mounts)" = "ro=1 rw=1" ]'
+S0=$(snap); boot "" "" 0 b ro.boot.bootloader=gk3boot-0.3.0
+chk "下一次开机（仍经 0.3.0）⇒ 只读挂一次、ESP 与 misc 都没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
 
-echo "═ S9 手放的实验条目引用的目录不回收；log/ 不回收；off ⇒ 我们的条目与目录全撤"
-mkdir -p "$T/esp/EFI/gk3boot/e4" "$T/esp/EFI/gk3boot/log"; echo x > "$T/esp/EFI/gk3boot/e4/gk3boot.efi"; echo l > "$T/esp/EFI/gk3boot/log/boot-0.txt"
-printf 'title e4\nefi \\EFI\\gk3boot\\e4\\gk3boot.efi\n' > "$T/esp/loader/entries/gk3boot-e4.conf"
-run off gk3boot-android-a.conf
-chk "我们的条目全没了，实验条目还在" '[ "$(ls_e)" = "gk3boot-e4.conf " ]'
-chk "V3/V4 没了；e4、log 还在" '[ ! -e "$T/esp/EFI/gk3boot/V3" ] && [ ! -e "$T/esp/EFI/gk3boot/V4" ] && [ -f "$T/esp/EFI/gk3boot/e4/gk3boot.efi" ] && [ -f "$T/esp/EFI/gk3boot/log/boot-0.txt" ]'
-chk "直连条目还在" '[ -f "$T/esp/loader/entries/$MID-android-a.conf" ] && [ -f "$T/esp/loader/entries/$MID-android-b.conf" ]'
-chk "mode=off" '[ "$(p mode)" = off ]'
+echo "═ R5c 记录里是失败的 V1、这次经直连条目启动（不经 gk3boot）⇒ 同样删除 V1 目录；目录名只差大小写（v1）也算"
+fresh V0 v1; cur V0; rec cur=V0 trial=V1 state=2 left=0 slot=b req=5757575757575757
+boot "" "" 0 b
+chk "v1 目录删除、V0 与指针不动、FAILED 保留" '[ "$(gls)" = "V0 current gk3boot.efi " ] && [ "$(s2f state)" = failed ] && [ "$(s2f trial)" = V1 ] && [ -z "$(p error)" ]'
 
-echo "═ S10 非法模式 ⇒ 不动 ESP、报错"
-run action ""; S0=$(snap); run Action ""
-chk "ESP 没变、mode=action（现状）、error 提到属性" '[ "$(snap)" = "$S0" ] && [ "$(p mode)" = action ] && echo "$(p error)" | grep -q gk3boot'
+echo "═ R5d 失败的 V1 仍有用处时不删：是当前版本、是指针文件所指、是未采纳登记里的版本、被条目的 efi 行引用"
+fresh V1; cur V1; rec cur=V1 trial=V1 state=2 left=0 slot=b req=5858585858585858
+S0=$(snap); boot "" "" 0 b
+chk "cur_ver = V1 ⇒ 保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+fresh V0 V1; printf 'V1\n' > "$GD/current"; rec trial=V1 state=2 left=0 slot=b req=5858585858585858
+S0=$(snap); boot "" "" 0 b
+chk "记录没有当前版本、指针文件是 V1 ⇒ 保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+fresh V0 V1; cur V0; trialf V1 a 5959595959595959; rec cur=V0 trial=V1 state=2 left=0 slot=b req=5858585858585858
+S0=$(snap); boot "" "" 0 b
+chk "postinstall 又登记了 V1（id 不等于 req_id，还没被采纳）⇒ 目录与登记文件都保留、零写入" '[ -d "$GD/V1" ] && [ -f "$GD/trial" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+fresh V0 V1; cur V0; rec cur=V0 trial=V1 state=2 left=0 slot=b req=5858585858585858
+printf 'title test\nefi /EFI/gk3boot/V1/gk3boot.efi\n' > "$TE/my-v1.conf"
+S0=$(snap); boot "" "" 0 b
+chk "用户条目的 efi 行指向 V1 ⇒ 保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+printf 'title test\nefi /EFI/gk3boot/V0/gk3boot.efi\nefi /EFI/gk3boot/V1/gk3boot.efi\n' > "$TE/my-v1.conf"
+S0=$(snap); boot "" "" 0 b
+chk "V1 在第二个 efi 行（systemd-boot 用最后一个）⇒ 同样保留、零写入" '[ -d "$GD/V1" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
 
-echo "═ S11 没有直连条目 ⇒ 不部署"
-fresh V1; rm "$T/esp/loader/entries/"*-android-?.conf; run observe ""
-chk "没有 gk3 条目、error 提到直连条目、mode=off" '[ -z "$(ls_e)" ] && echo "$(p error)" | grep -q "machine-id" && [ "$(p mode)" = off ]'
+echo "═ R6 记录没有当前版本、V1 已失败，第一级按指针或扫描加载 V0（经第一级、不是试启动）⇒ 接管 cur_ver=V0，FAILED 照旧"
+fresh V0 V1; trialf V1 b 6666666666666666
+rec trial=V1 state=2 left=0 slot=b req=6666666666666666
+boot $S1 V0 0 a
+chk "cur=V0、state=failed、trial=V1 保留" '[ "$(s2)" = "cur=V0 state=failed trial=V1 left=0 slot=b req=6666666666666666 last=0" ]'
+chk "指针写成 V0（原来没有）、登记文件删除、V1 回收" '[ "$(cat "$GD/current")" = V0 ] && [ ! -e "$GD/trial" ] && [ "$(gls)" = "V0 current gk3boot.efi " ]'
 
-echo "═ S12 vendor 没带 gk3boot ⇒ 不部署、不撤"
-fresh ""; run observe ""
-chk "没有条目、error=no /vendor…" '[ -z "$(ls_e)" ] && echo "$(p error)" | grep -q "no /vendor"'
+echo "═ R7 记录有效但没有版本块（旧第二级重建过），经第一级加载 V0 ⇒ 接管：新建版本块（magic GK3V、layout 1、trial_slot 0xFF）"
+fresh V0; cur V0; "$D" mkmisc "$T/misc.img" 0
+boot $S1 V0 0 a
+chk "s2: cur=V0 state=none slot=any" '[ "$(s2)" = "cur=V0 state=none trial= left=0 slot=any req=0000000000000000 last=0" ]'
+chk "misc+8192+384 起：47 4b 33 56 01" '[ "$(od -An -tx1 -j $((8192 + 384)) -N 5 "$T/misc.img" | tr -d " ")" = 474b335601 ]'
 
-echo "═ S13 观察模式（misc 无记录）+ cmdline event=fallback ⇒ notify=fallback"
-fresh V1; run observe "" ; run observe gk3boot-android-a+2-1.conf fallback
-chk "notify=fallback event=fallback" '[ "$(p notify)" = fallback ] && [ "$(p event)" = fallback ]'
+echo "═ R8 指针文件与 cur_ver 不同 ⇒ 改写；只差结尾 LF 时不算不同"
+fresh V0 V1; cur V0; rec cur=V1
+boot $S1 V1 0 b
+chk "current = V1、V0 回收" '[ "$(cat "$GD/current")" = V1 ] && [ "$(gls)" = "V1 current gk3boot.efi " ]'
+printf V1 > "$GD/current"; S0=$(snap); boot $S1 V1 0 b
+chk "内容是不带 LF 的 V1 ⇒ 不写" '[ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
 
-echo "═ S14 ESP 挂不上 ⇒ error、mode=unknown，misc 照样清"
-fresh V1; "$D" mkmisc "$T/misc.img" 2
-export GK3T_NOMOUNT=1; run action ""; unset GK3T_NOMOUNT
-chk "error=cannot mount ESP、streak=2 已清" 'echo "$(p error)" | grep -q "cannot mount" && [ "$(p mode)" = unknown ] && "$D" dump "$T/misc.img" | grep -q "streak=0"'
+echo "═ R9 登记文件还没被第一级采纳（id 不等于 req_id）⇒ 不删；回收时保留它的版本目录"
+fresh V0 V2 V3; cur V0; trialf V2 b 9999999999999999; rec cur=V0 req=1234123412341234
+boot $S1 V0 0 b
+chk "登记文件在、V2 保留、V3 回收" '[ -f "$GD/trial" ] && [ "$(gls)" = "V0 V2 current gk3boot.efi trial " ]'
 
-# ── 执行端 fastboot.img 与 gk3boot-tools.conf（S15–S23）──
-TOOLS_V() { printf 'title      Android fastboot / boot menu\nversion    gk3boot-%s\nsort-key   0gk3tools\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.action=fastboot\n' "$1" "$1"; }
-TE=$T/esp/loader/entries
-fbeq() { cmp -s "$T/esp/EFI/gk3boot/$1/fastboot.img" "$T/vendor/boot/gk3boot/fastboot.img"; }
+echo "═ R10 用户条目引用的版本目录（反斜杠、大写、行首空白）不回收；log/ probe/ 等保留名、不合规的名字与文件都不碰"
+fresh V0 V7 V8 V9; cur V0; rec cur=V0
+printf 'title test\nefi /EFI/gk3boot/V7/gk3boot.efi\n' > "$TE/my-v7.conf"
+printf 'title test\n  efi   \\EFI\\GK3BOOT\\v8\\gk3boot.efi\n' > "$TE/my-v8.conf"
+mkdir -p "$GD/log" "$GD/probe" "$GD/bad name" "$GD/x.new"; echo l > "$GD/log/boot-0.txt"; echo x > "$GD/V10"; echo n > "$GD/current.new"
+boot $S1 V0 0 a
+chk "V7、V8 保留，V9 回收" '[ -d "$GD/V7" ] && [ -d "$GD/V8" ] && [ ! -e "$GD/V9" ]'
+chk "log/、probe/、bad name/、x.new/、文件 V10 与 current.new 都在" '[ -f "$GD/log/boot-0.txt" ] && [ -d "$GD/probe" ] && [ -d "$GD/bad name" ] && [ -d "$GD/x.new" ] && [ -f "$GD/V10" ] && [ -f "$GD/current.new" ]'
 
-echo "═ S15 action、vendor V1 带 fastboot.img、第一次部署 ⇒ 二进制 + 执行端 + +3 ×2 + gk3boot-tools.conf"
-fresh V1; vfb 300 f; run action ""
-chk "条目 = +3 ×2 + gk3boot-tools.conf" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf gk3boot-tools.conf " ]'
-chk "fastboot.img 与 vendor 逐字节相同、没有 .new" 'fbeq V1 && ! find "$T/esp" -name "*.new" | grep -q .'
-chk "gk3boot-tools.conf 正文逐字节" '[ "$(cat "$TE/gk3boot-tools.conf")" = "$(TOOLS_V V1)" ]'
-chk "mode=action version=V1 error 空" '[ "$(p mode)" = action ] && [ "$(p version)" = V1 ] && [ -z "$(p error)" ]'
+echo "═ R10b 不只第一个 efi 行：条目里任何地方出现 /EFI/gk3boot/<ver>/ 都保留（外层取的行不同）；没有条目提到的照常回收"
+fresh V0 V1 V2 V3 V4 V5 V6; cur V0; rec cur=V0
+printf 'title t\nefi /EFI/gk3boot/V1/gk3boot.efi\nefi /EFI/gk3boot/V2/gk3boot.efi\n' > "$TE/my-two.conf"        # systemd-boot 用最后一个 efi 行
+printf 'title t\nlinux /EFI/gk3boot/V3/gk3boot.efi\n' > "$TE/my-linux.conf"                                    # linux 行照样加载
+printf 'title t\nuki \\EFI\\gk3boot\\V4\\gk3boot.efi\n' > "$TE/my-uki.conf"                                     # Visor 把 uki 行当作 efi 行
+printf 'title t\nefi "//EFI//gk3boot//v5//gk3boot.efi"\n' > "$TE/my-quoted.conf"                               # systemd-boot 去掉引号、合并斜杠
+boot $S1 V0 0 a
+chk "V1–V5 保留、V6 回收" '[ "$(gls)" = "V0 V1 V2 V3 V4 V5 current gk3boot.efi " ] && [ -z "$(p error)" ]'
 
-echo "═ S15b 经 gk3boot-tools.conf 进执行端再回 Android ⇒ 不 bless、不算 bypassed、via=gk3boot；bless 之后再开零写入"
-S0=$(snap); run action gk3boot-tools.conf
-chk "via=gk3boot bypassed=0、ESP 没变（只读挂）" '[ "$(p via)" = gk3boot ] && [ "$(p bypassed)" = 0 ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
-mv "$TE/gk3boot-android-a+3.conf" "$TE/gk3boot-android-a+2-1.conf"; run action gk3boot-android-a+2-1.conf
-S0=$(snap); run action gk3boot-android-a.conf
-chk "bless 之后再开：只读挂、零写入（fastboot.img 与 tools 都判'已是这一版'）" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ]'
+echo "═ R11 正常开机（经第一级加载当前版本、指针一致、没有登记文件、没有旧布局）⇒ 只读挂一次、ESP 与 misc 都没变"
+fresh V0; cur V0; rec cur=V0
+S0=$(snap); M0=$(md5q "$T/misc.img"); boot $S1 V0 0 a
+chk "只读挂一次、ESP 与 misc 都没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
+chk "error 空、notify 空、streak=0" '[ -z "$(p error)" ] && [ -z "$(p notify)" ] && [ "$(p streak)" = 0 ]'
 
-echo "═ S16 OTA 到 V2（带执行端）⇒ V1 → gk3prev、tools 跟着换到 V2、两个目录各有自己的 fastboot.img"
-vendor V2 y; vfb 310 g; run action gk3boot-android-a.conf
-chk "条目 = +3 ×2 + tools + gk3prev ×2" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf gk3boot-tools.conf gk3prev-android-a.conf gk3prev-android-b.conf " ]'
-chk "tools → V2" '[ "$(cat "$TE/gk3boot-tools.conf")" = "$(TOOLS_V V2)" ]'
-chk "V2/fastboot.img = vendor、V1/ 的 gk3boot.efi + fastboot.img 还在（gk3prev 那一版）" 'fbeq V2 && [ -f "$T/esp/EFI/gk3boot/V1/fastboot.img" ] && [ -f "$T/esp/EFI/gk3boot/V1/gk3boot.efi" ]'
+echo "═ R12 清 streak、取事件：通知名单只有 fallback、boot_corrupt、gk3boot_rollback、gk3boot_fallback（去重、按旧到新）"
+fresh V0; cur V0
+"$D" mkmisc "$T/misc.img" 3 bcb_ignored fallback:notified s2_fallback fallback boot_corrupt recovery_loop s2_trial_failed s2_fallback migrated
+"$D" s2set "$T/misc.img" cur=V0
+boot $S1 V0 0 a
+chk "streak=3、notify=gk3boot_fallback,fallback,boot_corrupt,gk3boot_rollback" '[ "$(p streak)" = 3 ] && [ "$(p notify)" = "gk3boot_fallback,fallback,boot_corrupt,gk3boot_rollback" ]'
+"$D" dump "$T/misc.img" > "$T/dump"
+chk "misc：streak=0、事件全部已通知、同块里记录之后的字节原样" 'grep -q "streak=0" "$T/dump" && ! grep -q "notified=0" "$T/dump" && grep -q "preserved: yes" "$T/dump"'
 
-echo "═ S17 同版本 action → observe ⇒ tools 删掉、fastboot.img 照样在（文件规则与 gk3boot.efi 相同）"
-run observe ""
-chk "没有 tools、+3 ×2 是 observe" '! [ -e "$TE/gk3boot-tools.conf" ] && grep -q "gk3.observe=1" "$TE/gk3boot-android-a+3.conf"'
-chk "V2/fastboot.img 还在" 'fbeq V2'
+echo "═ R13 misc 无记录（观察模式）+ cmdline event=fallback ⇒ notify=fallback；没有记录就不动 ESP（不挂载）"
+fresh V0; cur V0
+boot $S1 V0 0 a ro.boot.gk3boot.event=fallback
+chk "notify=fallback event=fallback、没有挂 ESP、misc 仍全零" '[ "$(p notify)" = fallback ] && [ "$(p event)" = fallback ] && [ "$(mounts)" = "ro=0 rw=0" ] && cmp -s "$T/misc.img" <(head -c 65536 /dev/zero)'
 
-echo "═ S18 回到 action、ESP 上 V2/fastboot.img 被改坏 ⇒ 重写、tools 回来"
-printf 'junk' > "$T/esp/EFI/gk3boot/V2/fastboot.img"; run action ""
-chk "fastboot.img 重写成 vendor 那份、tools → V2" 'fbeq V2 && [ "$(cat "$TE/gk3boot-tools.conf")" = "$(TOOLS_V V2)" ]'
-chk "error 空" '[ -z "$(p error)" ]'
+echo "═ R14 ESP 挂不上 ⇒ error；记录照样提交、清 streak，登记文件留到下次"
+fresh V0 V1; cur V0; trialf V1 a 1414141414141414
+"$D" mkmisc "$T/misc.img" 2; "$D" s2set "$T/misc.img" cur=V0 trial=V1 state=1 left=2 slot=a req=1414141414141414
+export GK3T_NOMOUNT=1; boot $S1 V1 1 a; unset GK3T_NOMOUNT
+chk "error 提到 ESP、cur=V1、streak=0、登记文件在" 'echo "$(p error)" | grep -q "cannot mount ESP" && [ "$(s2f cur)" = V1 ] && "$D" dump "$T/misc.img" | grep -q "streak=0" && [ -f "$GD/trial" ]'
+boot $S1 V1 0 a
+chk "下一次开机 ESP 挂上了 ⇒ 补上指针、删登记文件、回收 V0" '[ "$(cat "$GD/current")" = V1 ] && [ ! -e "$GD/trial" ] && [ "$(gls)" = "V1 current gk3boot.efi " ]'
 
-echo "═ S19 tools 指着一个旧目录（手改 / 半路断电）⇒ 改回现役那一版、旧目录没人引用就回收"
-mkdir -p "$T/esp/EFI/gk3boot/V0"; echo x > "$T/esp/EFI/gk3boot/V0/gk3boot.efi"; TOOLS_V V0 > "$TE/gk3boot-tools.conf"; run action ""
-chk "tools → V2、V0 被回收、V1（gk3prev）还在" '[ "$(cat "$TE/gk3boot-tools.conf")" = "$(TOOLS_V V2)" ] && [ ! -e "$T/esp/EFI/gk3boot/V0" ] && [ -d "$T/esp/EFI/gk3boot/V1" ]'
+echo "═ R15 misc 读不了 ⇒ error、不动 ESP"
+fresh V0; cur V0; rm -f "$T/misc.img"
+boot $S1 V0 0 a
+chk "error 提到 misc、没有挂 ESP" 'echo "$(p error)" | grep -q "open misc" && [ "$(mounts)" = "ro=0 rw=0" ]'
 
-echo "═ S20 新槽 vendor V3 不带执行端（ESP 上 V3/ 里却有一份陈旧的 fastboot.img）⇒ 入口照常换到 V3、tools 删、陈旧那份删"
-for s in a b; do mv "$TE/gk3boot-android-$s+3.conf" "$TE/gk3boot-android-$s.conf"; done   # V2 祝福过
-vendor V3 z; mkdir -p "$T/esp/EFI/gk3boot/V3"; printf 'stale' > "$T/esp/EFI/gk3boot/V3/fastboot.img"; run action gk3boot-android-b.conf
-chk "条目 = +3 ×2 + gk3prev ×2（→ V2），没有 tools" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf gk3prev-android-a.conf gk3prev-android-b.conf " ] && grep -q "/EFI/gk3boot/V2/" "$TE/gk3prev-android-a.conf"'
-chk "V3/ 只剩 gk3boot.efi；V1 回收；V2 带着它的 fastboot.img 留着" '[ "$(ls "$T/esp/EFI/gk3boot/V3")" = gk3boot.efi ] && [ ! -e "$T/esp/EFI/gk3boot/V1" ] && [ -f "$T/esp/EFI/gk3boot/V2/fastboot.img" ]'
-chk "error 空" '[ -z "$(p error)" ]'
+echo "═ R16 记录的版本号是 2（以后的格式）⇒ 当作无效：不写、不动 ESP"
+fresh V0 V1; cur V0; trialf V1 a 1616161616161616
+rec cur=V0 trial=V1 state=1 left=1 slot=a req=1616161616161616; "$D" recver "$T/misc.img" 2
+M0=$(md5q "$T/misc.img"); boot $S1 V1 1 a
+chk "misc 不变、没有挂 ESP、登记文件在" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(mounts)" = "ro=0 rw=0" ] && [ -f "$GD/trial" ]'
 
-echo "═ S21 ESP 空间不够写 fastboot.img（剩 1000 KB < 600 KB + 1 MiB）⇒ 入口照常部署、不写执行端、不建 tools、error 说清楚"
-fresh V4; vfb 600 h; export GK3T_ESP_FREE_KB=1000; run action ""
-chk "+3 ×2、没有 tools、没有 fastboot.img（也没有 .new）" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf " ] && [ ! -e "$T/esp/EFI/gk3boot/V4/fastboot.img" ] && ! find "$T/esp" -name "*.new" | grep -q .'
-chk "mode=action version=V4、error 提到 fastboot.img" '[ "$(p mode)" = action ] && [ "$(p version)" = V4 ] && echo "$(p error)" | grep -q "fastboot.img: ESP too full"'
-mv "$TE/gk3boot-android-a+3.conf" "$TE/gk3boot-android-a.conf"; run action gk3boot-android-a.conf
-S0=$(snap); run action gk3boot-android-a.conf
-chk "空间一直不够时：再开机只读挂、零写入（空间在 dry 那遍就判了）" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ]'
-unset GK3T_ESP_FREE_KB; run action gk3boot-android-a.conf
-chk "空间回来了 ⇒ 补上 fastboot.img 与 tools" 'fbeq V4 && [ "$(cat "$TE/gk3boot-tools.conf")" = "$(TOOLS_V V4)" ]'
+echo "═ R17 executor：ro.boot.gk3boot.dispatch=1 且当前版本目录里有 fastboot.img ⇒ 1；否则 0"
+fresh V0; cur V0; rec cur=V0
+boot $S1 V0 0 a ro.boot.gk3boot.dispatch=1
+chk "executor=1" '[ "$(p executor)" = 1 ]'
+boot $S1 V0 0 a
+chk "dispatch 不是 1 ⇒ 0" '[ "$(p executor)" = 0 ]'
+rm "$GD/V0/fastboot.img"; boot $S1 V0 0 a ro.boot.gk3boot.dispatch=1
+chk "当前版本目录里没有 fastboot.img ⇒ 0" '[ "$(p executor)" = 0 ]'
 
-echo "═ S22 vendor 的 fastboot.img 不是 gzip ⇒ 入口照常部署、不写执行端、不建 tools"
-fresh V5; printf 'PK not gzip, just some bytes' > "$T/vendor/boot/gk3boot/fastboot.img"; run action ""
-chk "+3 ×2、没有 tools、没有 fastboot.img、error=not gzip" '[ "$(ls_e)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf " ] && [ ! -e "$T/esp/EFI/gk3boot/V5/fastboot.img" ] && echo "$(p error)" | grep -q "not gzip"'
+echo "═ R18 导出 version（ro.boot.bootloader 去掉 gk3boot-）与 stage1；via/mode/bypassed/windows/default_pending/menu 不再导出"
+boot $S1 V0 0 a ro.boot.bootloader=gk3boot-0.4.0-rc1
+chk "version=0.4.0-rc1、stage1=$S1、done 有值" '[ "$(p version)" = 0.4.0-rc1 ] && [ "$(p stage1)" = "$S1" ] && [ -n "$(p done)" ]'
+chk "旧属性都没有" '( for k in via mode bypassed windows default_pending menu; do [ "$(p $k)" = "<unset>" ] || exit 1; done )'
 
-echo "═ S23 off ⇒ tools 与其他入口条目一起删、目录（含 fastboot.img）整个回收"
-fresh V6; vfb 100 i; run action ""
-chk "前提：tools 已部署" '[ -f "$TE/gk3boot-tools.conf" ]'
-run off ""
-chk "没有任何 gk3 条目、EFI/gk3boot/V6 没了" '[ -z "$(ls_e)" ] && [ ! -e "$T/esp/EFI/gk3boot/V6" ]'
+echo "═ R19 ro.boot.gk3boot.dir 不是合规的版本串 ⇒ 不接管"
+fresh V0; cur V0; rec cur=V0; M0=$(md5q "$T/misc.img")
+boot $S1 '../x' 0 a
+chk "misc 不变、只读挂" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
 
-# ── S15 双系统：动作 6（windows / loader_replaced / default / menu 导出）、动作 7（请求线程）、关机标记 ──
-WIN=$T/esp/EFI/Microsoft/Boot
-winesp() {   # ESP 上放 Windows 的启动管理器；回落路径与 systemd-boot 同一份字节（= 安装器装好的样子）
-    mkdir -p "$WIN" "$T/esp/EFI/systemd"; printf 'MZwindows' > "$WIN/bootmgfw.efi"
-    printf 'MZsdboot' > "$T/esp/EFI/BOOT/BOOTAA64.EFI"; cp "$T/esp/EFI/BOOT/BOOTAA64.EFI" "$T/esp/EFI/systemd/systemd-bootaa64.efi"
+echo "═ R20 目录名只差大小写（cur_ver=V1、这次 dir=v1）⇒ 视为同一个：不接管、零写入"
+fresh V1; cur V1; rec cur=V1; S0=$(snap); M0=$(md5q "$T/misc.img")
+boot $S1 v1 0 a
+chk "misc 与 ESP 都没变" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+
+# ── M：从旧布局迁移之后的清理（规格9.5.4）──
+MID2=0123456789abcdef0123456789abcdef; MID3=fedcba9876543210fedcba9876543210
+MID4=00112233445566778899aabbccddeeff; MID6=ffeeddccbbaa99887766554433221100
+old_entry() { printf 'title      Android\nsort-key   0gk3\nefi        /EFI/gk3boot/gk3boot.efi\noptions    gk3.observe=0 gk3.hint=%s gk3.dispatch=1\n' "$1"; }
+direct() { printf 'title      crDroid\nversion    gaokun3-slot-%s\nsort-key   zandroid%s\noptions    console=tty0 androidboot.slot_suffix=_%s\nlinux      /%s/android/slot_%s/Image\ninitrd     /%s/android/slot_%s/ramdisk.img\n' "$2" "$2" "$2" "$1" "$2" "$1" "$2"; }
+LC0='timeout 5\nconsole-mode keep\neditor no\n'
+mfresh() {   # 从 0.3.0 迁移：postinstall 已运行（旧入口条目改指第一级、V1 与登记文件、current=0.3.0），第一次经第一级试启动 V1
+    fresh 0.3.0 V1; cur 0.3.0; trialf V1 b aaaaaaaaaaaaaaaa
+    rec trial=V1 state=1 left=2 slot=b req=aaaaaaaaaaaaaaaa
+    printf "${LC0}default *-android-b.conf\n" > "$T/esp/loader/loader.conf"
+    old_entry a > "$TE/gk3boot-android-a.conf"; old_entry b > "$TE/gk3boot-android-b.conf"
+    printf 'efi /EFI/gk3boot/0.3.0/gk3boot.efi\n' > "$TE/gk3boot-android-a.conf.staged"
+    printf 'title      Android (previous loader)\nsort-key   0gk3prev\nefi        /EFI/gk3boot/0.3.0/gk3boot.efi\n' > "$TE/gk3prev-android-b.conf"
+    printf 'title      Android fastboot / boot menu\nsort-key   0gk3tools\nefi        /EFI/gk3boot/0.3.0/gk3boot.efi\noptions    gk3.action=fastboot\n' > "$TE/gk3boot-tools.conf"
+    for s in a b; do direct $MID $s > "$TE/$MID-android-$s.conf"; mkdir -p "$T/esp/$MID/android/slot_$s"; printf IMG > "$T/esp/$MID/android/slot_$s/Image"; done
+    direct $MID2 a | sed 's#slot_a/Image$#slot_a/Image-custom#' > "$TE/$MID2-android-a.conf"     # 名字像直连条目、linux 行被用户改过
+    mkdir -p "$T/esp/$MID2/android/slot_a"; printf IMG > "$T/esp/$MID2/android/slot_a/Image-custom"
+    direct $MID3 b > "$TE/$MID3-android-b.conf.disabled"; mkdir -p "$T/esp/$MID3/android/slot_b"; printf IMG > "$T/esp/$MID3/android/slot_b/Image"
+    printf 'title      gaokun3 rescue (slot a kernel)\nlinux      /%s/android/slot_a/Image\ninitrd     /%s/rescue/initramfs.img\noptions    loglevel=3 panic=10 gk3.squash=/gaokun3/rescue.squashfs\n' $MID $MID > "$TE/$MID-rescue.conf"
+    sed 's/slot_a/slot_b/' "$TE/$MID-rescue.conf" > "$TE/$MID-rescue-b.conf"
+    printf 'title recovery\nlinux /%s/android/slot_a/Image\ninitrd /%s/android/slot_a/recovery-ramdisk.img\n' $MID $MID > "$TE/$MID-recovery-a.conf"
+    mkdir -p "$T/esp/$MID/rescue"; printf SQ > "$T/esp/$MID/rescue/rescue.squashfs"
+    printf 'title my rescue\nlinux /%s/android/slot_a/Image\noptions console=tty0\n' $MID4 > "$TE/$MID4-rescue.conf"   # 不是安装器写的
+    mkdir -p "$T/esp/$MID6/6.12.0-1-arm64"; printf K > "$T/esp/$MID6/6.12.0-1-arm64/linux"
+    printf 'title Debian\nlinux /%s/6.12.0-1-arm64/linux\n' $MID6 > "$TE/$MID6-6.12.0-1-arm64.conf"
+    "$D" efv-set LoaderEntryDefault 7 gk3boot-android-a.conf; "$D" efv-set LoaderEntryOneShot 7 gk3boot-android-b.conf
 }
+els() { (cd "$TE" && LC_ALL=C ls | tr '\n' ' '); }
+ENTRIES_AFTER="$MID4-rescue.conf $MID2-android-a.conf $MID6-6.12.0-1-arm64.conf gk3-android.conf "
+ENTRIES_OLD="$MID4-rescue.conf $MID2-android-a.conf $MID-android-a.conf $MID-android-b.conf $MID-recovery-a.conf $MID-rescue-b.conf $MID-rescue.conf $MID3-android-b.conf.disabled $MID6-6.12.0-1-arm64.conf gk3-android.conf gk3boot-android-a.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-tools.conf gk3prev-android-b.conf "
+
+echo "═ M1 迁移后第一次经第一级试启动 V1 成功 ⇒ 提交，并在同一次开机清理旧布局、回收 0.3.0"
+mfresh; OS0=$(efhex LoaderEntryOneShot)
+boot $S1 V1 1 b
+chk "提交：cur=V1、state=none" '[ "$(s2f cur)" = V1 ] && [ "$(s2f state)" = none ]'
+printf "$LC0" > "$T/lc.want"
+chk "loader.conf 只少了 default 行，其余字节不变" 'cmp -s "$T/lc.want" "$T/esp/loader/loader.conf"'
+chk "条目只剩 gk3-android.conf 与用户的（linux 行改过的、不是安装器写的救援、别的发行版）" '[ "$(els)" = "$ENTRIES_AFTER" ]'
+chk "/$MID/（内核副本与救援系统）与 /$MID3/ 删除；/$MID2/ 仍被条目引用，保留；/$MID6/ 不碰" '[ ! -e "$T/esp/$MID" ] && [ ! -e "$T/esp/$MID3" ] && [ -f "$T/esp/$MID2/android/slot_a/Image-custom" ] && [ -f "$T/esp/$MID6/6.12.0-1-arm64/linux" ]'
+chk "EFI/gk3boot：0.3.0 回收（引用它的旧条目已删）、登记文件删除、current=V1" '[ "$(gls)" = "V1 current gk3boot.efi " ] && [ "$(cat "$GD/current")" = V1 ]'
+chk "LoaderEntryDefault（gk3boot-android-a.conf）删除、LoaderEntryOneShot 不动" '[ "$(efhex LoaderEntryDefault)" = absent ] && [ "$(efhex LoaderEntryOneShot)" = "$OS0" ]'
+chk "error 空、日志记下保留了 linux 行改过的条目" '[ -z "$(p error)" ] && grep -q "keeping $MID2-android-a.conf" "$T/log"'
+
+echo "═ M1b 清理之后再开一次 ⇒ 只读挂一次、零写入"
+S0=$(snap); boot $S1 V1 0 b
+chk "只读挂一次、ESP 没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ]'
+
+echo "═ M2 在第 1、2 步之间断电（loader.conf 改写完即退出）⇒ default 行已没有、条目都还在；下次开机接着清理"
+mfresh; printf "$LC0" > "$T/lc.want"
+export GK3T_STOP_AFTER_RENAME=/loader/loader.conf; boot $S1 V1 1 b; unset GK3T_STOP_AFTER_RENAME
+chk "进程在 rename 之后退出（99）" '[ "$RC" = 99 ]'
+chk "loader.conf 已没有 default 行" 'cmp -s "$T/lc.want" "$T/esp/loader/loader.conf"'
+chk "旧条目、直连条目、ESP 副本都还在" '[ "$(els)" = "$ENTRIES_OLD" ] && [ -f "$T/esp/$MID/android/slot_a/Image" ]'
+boot $S1 V1 0 b
+chk "下一次开机：清理做完、0.3.0 回收" '[ "$(els)" = "$ENTRIES_AFTER" ] && [ ! -e "$T/esp/$MID" ] && [ "$(gls)" = "V1 current gk3boot.efi " ] && [ "$(efhex LoaderEntryDefault)" = absent ]'
+
+echo "═ M3 gk3-android.conf 不在 ⇒ 不清理、error 记 entry-missing；提交照做，0.3.0 仍被旧条目引用、不回收"
+mfresh; rm "$TE/gk3-android.conf"; printf "${LC0}default *-android-b.conf\n" > "$T/lc.old"
+boot $S1 V1 1 b
+chk "error 含 entry-missing、cur=V1" 'echo "$(p error)" | grep -q entry-missing && [ "$(s2f cur)" = V1 ]'
+chk "loader.conf、条目、ESP 副本都没动；LoaderEntryDefault 还在" 'cmp -s "$T/lc.old" "$T/esp/loader/loader.conf" && [ -f "$TE/gk3boot-android-a.conf" ] && [ -f "$TE/$MID-android-b.conf" ] && [ -d "$T/esp/$MID/android" ] && [ "$(efhex LoaderEntryDefault)" != absent ]'
+chk "0.3.0 保留、V1 在" '[ "$(gls)" = "0.3.0 V1 current gk3boot.efi " ]'
+
+# M3b：gk3-android.conf 的各种写法（用例表与 postinstall 的 O6b 共用）。能经第一级启动的照常清理；不能的（空的、写到一半
+# 断电留下的、被改过的）不清理、error 记 entry-unusable，旧条目照旧能启动 Android
+. "$H/android-entry-cases.sh"
+mkdir -p "$B/entry-cases"; CASES=()   # 与 postinstall 的测试相同，不用 mapfile
+while IFS= read -r c; do CASES+=("$c"); done < <(entry_cases "$B/entry-cases")
+[ "${#CASES[@]}" -ge 30 ] || bad "M3b 的用例表没有生成（${#CASES[@]} 项）"
+for c in "${CASES[@]}"; do
+    read -r name want what <<< "$c"
+    mfresh; cp "$B/entry-cases/$name.conf" "$TE/gk3-android.conf"; printf "${LC0}default *-android-b.conf\n" > "$T/lc.old"
+    if [ "$want" = 1 ]; then
+        echo "═ M3b gk3-android.conf：${what}（$name）⇒ 能经第一级启动，照常清理"
+        boot $S1 V1 1 b
+        chk "清理做完、error 空、gk3-android.conf 原样" '[ ! -e "$TE/gk3boot-android-a.conf" ] && [ ! -e "$T/esp/$MID" ] && [ -z "$(p error)" ] && cmp -s "$B/entry-cases/$name.conf" "$TE/gk3-android.conf"'
+    else
+        echo "═ M3b gk3-android.conf：${what}（$name）⇒ 不能经第一级启动，不清理、error 记 entry-unusable"
+        boot $S1 V1 1 b
+        chk "error 含 entry-unusable、日志说明原因、提交照做（cur=V1）" 'echo "$(p error)" | grep -q entry-unusable && grep -q "gk3-android.conf would not boot Android through the first stage" "$T/log" && [ "$(s2f cur)" = V1 ]'
+        chk "loader.conf、旧条目、直连条目、ESP 副本都没动" 'cmp -s "$T/lc.old" "$T/esp/loader/loader.conf" && [ -f "$TE/gk3boot-android-a.conf" ] && [ -f "$TE/$MID-android-b.conf" ] && [ -d "$T/esp/$MID/android" ]'
+    fi
+done
+
+echo "═ M3c gk3-android.conf 的后一个 efi 行指向 0.3.0（systemd-boot 用最后一个）、别的条目都不引用 0.3.0 ⇒ 不清理，0.3.0 也不回收"
+mfresh; rm "$TE/gk3prev-android-b.conf" "$TE/gk3boot-tools.conf"
+printf 'title      Android\nsort-key   0gk3\nefi        /EFI/gk3boot/gk3boot.efi\nefi        /EFI/gk3boot/0.3.0/gk3boot.efi\n' > "$TE/gk3-android.conf"
+boot $S1 V1 1 b
+chk "error 含 entry-unusable、旧条目在、0.3.0 与 V1 都在" 'echo "$(p error)" | grep -q entry-unusable && [ -f "$TE/gk3boot-android-a.conf" ] && [ "$(gls)" = "0.3.0 V1 current gk3boot.efi " ]'
+
+echo "═ M4 loader.conf 是 CRLF、default 行前后有空白、最后一行没有换行 ⇒ 只删两行我们的 default，其余字节不变"
+fresh V0; cur V0; rec cur=V0
+printf 'timeout 5\r\n  default *-android-a.conf  \r\n#default *-android-b.conf\r\ndefault *-android-c.conf\r\ndefault *-android-b.conf' > "$T/esp/loader/loader.conf"
+printf 'timeout 5\r\n#default *-android-b.conf\r\ndefault *-android-c.conf\r\n' > "$T/lc.want4"
+boot $S1 V0 0 a
+chk "逐字节符合" 'cmp -s "$T/lc.want4" "$T/esp/loader/loader.conf"'
+boot $S1 V0 0 a
+chk "再开一次：没有我们的 default 行 ⇒ 不写" '[ "$(mounts)" = "ro=1 rw=0" ]'
+
+echo "═ M5 不经第一级（0.3.0）⇒ 不清理"
+mfresh; S0=$(snap); boot "" "" 0 b ro.boot.bootloader=gk3boot-0.3.0
+chk "ESP 没变、只读挂" '[ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+
+echo "═ M6 LoaderEntryDefault：旧布局特有的值（旧入口、上一版、直连、*-android-[ab].conf，不分大小写）删除，其余不动"
+for v in auto-windows windows-boot-manager gk3-android gk3-android.conf "$MID-android-b.conf" GK3PREV-ANDROID-A.CONF gk3boot-android-b+2-1.conf my-android-a.conf; do
+    fresh V0; cur V0; rec cur=V0; "$D" efv-set LoaderEntryDefault 7 "$v"; boot $S1 V0 0 a >/dev/null
+    case $v in auto-windows|windows-boot-manager|gk3-android|gk3-android.conf) want=keep ;; *) want=delete ;; esac
+    if [ $want = keep ]; then chk "$v ⇒ 保留" '[ "$(efhex LoaderEntryDefault)" != absent ]'
+    else chk "$v ⇒ 删除" '[ "$(efhex LoaderEntryDefault)" = absent ]'; fi
+done
+
+echo "═ M7 用户把直连条目 a 的 linux、devicetree、initrd 改成反斜杠写法（照样能启动）⇒ 条目保留，它用的 /$MID/android/ 也保留"
+mfresh
+printf 'title      crDroid\nsort-key   zandroida\noptions    console=tty0 androidboot.slot_suffix=_a\nlinux      \\%s\\android\\slot_a\\Image\ndevicetree \\%s\\android\\slot_a\\gaokun3.dtb\ninitrd     \\%s\\android\\slot_a\\ramdisk.img\n' $MID $MID $MID > "$TE/$MID-android-a.conf"
+grep -q '^linux      \\' "$TE/$MID-android-a.conf" || bad "M7 的条目没写成反斜杠"
+boot $S1 V1 1 b
+chk "反斜杠写法的直连条目保留、b 的直连条目删除，日志记下保留的原因" '[ -f "$TE/$MID-android-a.conf" ] && [ ! -e "$TE/$MID-android-b.conf" ] && grep -q "keeping $MID-android-a.conf" "$T/log"'
+chk "/$MID/android/ 保留（slot_a 的内核在），没人用的 /$MID/rescue/ 照样删除" '[ -f "$T/esp/$MID/android/slot_a/Image" ] && [ ! -e "$T/esp/$MID/rescue" ] && grep -q "keeping /$MID/android/: an entry still uses it" "$T/log"'
+chk "其余清理照做：0.3.0 回收、error 空" '[ "$(gls)" = "V1 current gk3boot.efi " ] && [ ! -e "$TE/gk3boot-android-a.conf" ] && [ -z "$(p error)" ]'
+
+# ── B：启动管理器变量（规格9.1–9.3、9.7）；P：属性导出与 rc 触发器（规格9.6）──
+EVF=$T/efivars; GUID=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+ENTRIES=(gk3-android windows-boot-manager debian-12.conf)
+bfresh() {   # bfresh <LoaderFeatures 十六进制>：外层写的三个变量；misc 有记录、当前槽 _b 已标成功、BCB 空
+    fresh V0; cur V0; rec cur=V0; "$D" bcab "$T/misc.img" b 1
+    "$D" efv-set LoaderEntrySelected 6 gk3-android
+    "$D" efv-set LoaderEntries 6 "${ENTRIES[@]}"
+    "$D" efv-set-u64 LoaderFeatures "$1"
+    printf 'ro.boot.slot_suffix=_b\n' > "$T/props"
+}
+blis() { OUT=$(GK3T_PROPS="$T/props" "$D" bli 2>>"$T/log"); echo "$OUT" | sed 's/^/    /'; }
 req() { OUT=$(GK3T_PROPS="$T/props" "$D" request "$1" 2>>"$T/log"); echo "$OUT" | sed 's/^/    /'; }
 ack() { echo "$OUT" | sed -n 's/^ack=//p'; }
-dumpm() { "$D" dump "$T/misc.img" | head -1; }
+u16() { printf '%s' "$1" | iconv -f ascii -t utf-16le | od -An -tx1 | tr -d ' \n'; }
+var() { echo "07000000$(u16 "$1")0000"; }       # 我们写的变量：属性 NV|BS|RT + UTF-16LE + 结尾 NUL
+vmode() { stat -c %a "$EVF/$1-$GUID"; }
+efsnap() { (cd "$EVF" && for f in $(LC_ALL=C ls); do echo "$f $(md5q "$f")"; done); }
+sets() { echo "$OUT" | sed -n 's/^ioctl get=[0-9]* set=//p'; }
 
-echo "═ S24 有 Windows、默认 Windows（入口写的缓存）⇒ windows=1 default=windows；没有 Windows ⇒ windows=0；纯 Android 开机仍零写入"
-fresh V1; "$D" mkmisc "$T/misc.img" 0; "$D" recset "$T/misc.img" default_os=2; run action ""; mv "$TE/gk3boot-android-a+3.conf" "$TE/gk3boot-android-a.conf"
-winesp; S0=$(snap); M0=$(md5q "$T/misc.img"); run action gk3boot-android-a.conf
-chk "windows=1 default=windows default_pending 空 menu=0（分派关）" '[ "$(p windows)" = 1 ] && [ "$(p default)" = windows ] && [ -z "$(p default_pending)" ] && [ "$(p menu)" = 0 ]'
-chk "notify 不含 loader_replaced（回落路径就是 systemd-boot）" '! echo "$(p notify)" | grep -q loader_replaced'
-chk "只读挂、ESP 与 misc 都没变（动作 6 只读）" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
-rm -rf "$T/esp/EFI/Microsoft"; run action gk3boot-android-a.conf
-chk "删掉 Windows ⇒ windows=0" '[ "$(p windows)" = 0 ]'
+echo "═ B1 开机时不写 LoaderEntryOneShot（只在必须交给 gk3boot 的重启时写，B2）"
+bfresh 7f; blis
+chk "bli=1、oneshot_ok=1、LoaderEntryOneShot 不存在" '[ "$(p bli)" = 1 ] && [ "$(p oneshot_ok)" = 1 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 07; blis
+chk "没有 bit3 ⇒ oneshot_ok=0" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$(p oneshot_ok)" = 0 ]'
+bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; blis
+chk "没有 LoaderEntrySelected ⇒ bli=0、不写、error 空" '[ "$(p bli)" = 0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ] && [ "$(efsnap | grep -c .)" = 2 ]'
 
-echo "═ S25 有 Windows 且 BOOTAA64.EFI 被换成别的（Windows 修复 / 更新）⇒ notify 带 loader_replaced、只通知不修"
-winesp; printf 'MZbootmgfw-copy' > "$T/esp/EFI/BOOT/BOOTAA64.EFI"; S0=$(snap); run action gk3boot-android-a.conf
-chk "notify 含 loader_replaced" 'echo "$(p notify)" | grep -q loader_replaced'
-chk "ESP 一字未改（不修）" '[ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
-cp "$T/esp/EFI/systemd/systemd-bootaa64.efi" "$T/esp/EFI/BOOT/BOOTAA64.EFI"
+echo "═ B2 重启（--gk3-shutdown）：BCB 待执行、当前槽未标成功、下次开机启动另一槽时写 LoaderEntryOneShot = LoaderEntrySelected"
+# 关机钩子按 sys.shutdown.requested 区分关机与重启（init 不把 sys.powerctl 写进属性区，钩子读到的总是空串）：
+# 经框架时 ShutdownThread 写 "1"+原因（重启）或 "0"+原因（关机）；adb reboot、reboot 命令直接设 sys.powerctl，没有这个属性。
+# sd <sys.shutdown.requested 的值>，"-" 表示不设（直接设 sys.powerctl 的情形）。与真机一样，属性里没有 sys.powerctl。
+sd() { { [ "$1" = - ] || printf 'sys.shutdown.requested=%s\n' "$1"; printf 'ro.boot.slot_suffix=_b\n'; } > "$T/props"; OUT=$(GK3T_PROPS="$T/props" "$D" shutdown 2>>"$T/log"); }
+bfresh 7f; sd 1
+chk "经框架的普通重启（没有待办）⇒ 不写、rc=0：进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; sd -
+chk "adb reboot（没有 sys.shutdown.requested，没有待办）⇒ 不写" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd -
+chk "adb reboot recovery（init 写好了 BCB，没有 sys.shutdown.requested）⇒ 写 gk3-android、0444" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ "$(vmode LoaderEntryOneShot)" = 444 ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd 1recovery
+chk "经框架重启到 recovery（1recovery）⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" bcb "$T/misc.img" bootonce-bootloader; sd -
+chk "adb reboot bootloader ⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" ota "$T/misc.img" a; sd 1
+chk "OTA 装好、下次开机启动 _a ⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" bcab "$T/misc.img" b 0; sd 1userrequested
+chk "当前槽 _b 未标成功（新槽验证中）⇒ 写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; "$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; sd -
+chk "已有别的 OneShot（重启到指定的系统）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd 0userrequested
+chk "经框架关机（0userrequested，即使 BCB 待执行）⇒ 不写：开机进外层的默认项" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" ota "$T/misc.img" a; sd 0
+chk "经框架关机（0，OTA 装好等着启动）⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; sd -
+chk "已知限制：reboot -p（直接设 sys.powerctl 关机）无法与重启区分，有待办时按重启写" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 07; "$D" bcb "$T/misc.img" boot-recovery; sd -
+chk "外层没有 bit3 ⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; "$D" bcb "$T/misc.img" boot-recovery; sd -
+chk "没有 LoaderEntrySelected ⇒ 不写" '[ "$(efhex LoaderEntryOneShot)" = absent ]'
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; export GK3T_NO_EFIVARFS=1; sd -; unset GK3T_NO_EFIVARFS
+chk "efivarfs 没挂上 ⇒ 什么都不做、rc=0" '[ "$OUT" = rc=0 ] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
 
-echo "═ S26 menu：经入口开机 + ro.boot.gk3boot.dispatch=1 + 现役那一版的 fastboot.img 在 ESP 上 ⇒ menu=1；缺一样就 0"
-fresh V7; vfb 50 m; run action ""; mv "$TE/gk3boot-android-a+3.conf" "$TE/gk3boot-android-a.conf"
-XPROPS="ro.boot.gk3boot.dispatch=1" run action gk3boot-android-a.conf
-chk "dispatch=1 + via=gk3boot + 执行端在 ⇒ menu=1" '[ "$(p menu)" = 1 ] && [ "$(p via)" = gk3boot ]'
-run action gk3boot-android-a.conf
-chk "分派关 ⇒ menu=0" '[ "$(p menu)" = 0 ]'
-XPROPS="ro.boot.gk3boot.dispatch=1" run action ""
-chk "直连开机（没经过入口）⇒ menu=0" '[ "$(p menu)" = 0 ]'
-rm "$T/esp/EFI/gk3boot/V7/fastboot.img"; rm "$T/vendor/boot/gk3boot/fastboot.img"
-XPROPS="ro.boot.gk3boot.dispatch=1" run action gk3boot-android-a.conf
-chk "没有执行端 ⇒ menu=0" '[ "$(p menu)" = 0 ]'
+echo "═ B2b 开机完成：LoaderEntryOneShot 等于 LoaderEntrySelected（gk3boot 为还在验证的开机写下的）时删除"
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android; boot V0 V0 0 b
+chk "等于 self ⇒ 删除、error 空" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ -z "$(p error)" ]'
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 windows-boot-manager; boot V0 V0 0 b
+chk "别的条目（重启到指定的系统）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+bfresh 7f; boot V0 V0 0 b
+chk "没有 OneShot ⇒ 什么都不做" '[ "$(efhex LoaderEntryOneShot)" = absent ] && [ -z "$(p error)" ]'
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android; "$D" ota "$T/misc.img" a; boot V0 V0 0 b
+chk "等于 self，但下次开机要启动另一槽（OTA 装好了）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ] && [ -z "$(p error)" ]'
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android; "$D" bcb "$T/misc.img" bootonce-bootloader; boot V0 V0 0 b
+chk "等于 self，但 BCB 待执行（init 已为重启写好）⇒ 保留" '[ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
 
-echo "═ S27 请求 next_windows：有 Windows + 有记录 ⇒ 写 next=windows、ack ok；没有 Windows / 没有记录 ⇒ 报错、不写"
-fresh V1; winesp; "$D" mkmisc "$T/misc.img" 0; : > "$T/props"; req next_windows
-chk "ack = next_windows:ok:…、ring 清回 0" 'ack | grep -q "^next_windows:ok:" && [ "$(echo "$OUT" | sed -n "s/^ring=//p")" = 0 ]'
-chk "misc：next=3（windows），streak / 事件不动" 'dumpm | grep -q "streak=0 next=3 set_default=0"'
-rm -rf "$T/esp/EFI/Microsoft"; "$D" mkmisc "$T/misc.img" 0; M0=$(md5q "$T/misc.img"); req next_windows
-chk "没有 Windows ⇒ error:no-windows、misc 不变" 'ack | grep -q "^next_windows:error:no-windows:" && [ "$(md5q "$T/misc.img")" = "$M0" ]'
-winesp; "$D" nomisc "$T/misc.img"; M0=$(md5q "$T/misc.img"); req next_windows
-chk "没有 GK3 记录（入口没在动作模式下跑过）⇒ error:no-record、不建记录" 'ack | grep -q "^next_windows:error:no-record:" && [ "$(md5q "$T/misc.img")" = "$M0" ]'
-req bogus
-chk "不认识的请求 ⇒ error:unknown-request" 'ack | grep -q "^bogus:error:unknown-request:"'
-export GK3T_NOMOUNT=1; "$D" mkmisc "$T/misc.img" 0; req next_windows; unset GK3T_NOMOUNT
-chk "ESP 挂不上 ⇒ error:esp" 'ack | grep -q "^next_windows:error:esp:"'
+echo "═ B2c 开机完成时的删除与关机钩子在 misc 的 flock 下串行"
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery
+"$D" lockmisc 1500 > "$T/lockout" & LP=$!
+for i in $(seq 100); do grep -q locked "$T/lockout" 2>/dev/null && break; sleep 0.02; done
+t0=$(date +%s%N); sd -; t1=$(date +%s%N); wait $LP
+chk "另一进程持锁时关机钩子等它放锁（≥1 s）之后才读写，照常写 gk3-android" '[ "$(cat "$T/lockout")" = locked=1 ] && [ $(( (t1 - t0) / 1000000 )) -ge 1000 ] && [ "$(efhex LoaderEntryOneShot)" = "$(var gk3-android)" ]'
+bfresh 7f; "$D" efv-set LoaderEntryOneShot 7 gk3-android
+"$D" lockmisc 1500 > "$T/lockout" & LP=$!
+for i in $(seq 100); do grep -q locked "$T/lockout" 2>/dev/null && break; sleep 0.02; done
+t0=$(date +%s%N); boot V0 V0 0 b; t1=$(date +%s%N); wait $LP
+chk "另一进程持锁时开机完成线程等它放锁（≥1 s）之后才删除" '[ $(( (t1 - t0) / 1000000 )) -ge 1000 ] && [ "$(efhex LoaderEntryOneShot)" = absent ] && [ -z "$(p error)" ]'
 
-echo "═ S28 请求 default_windows / default_android ⇒ 写 set_default、default_pending 跟着变；入口没应用之前再改 = 覆盖"
-fresh V1; winesp; "$D" mkmisc "$T/misc.img" 0; req default_windows
-chk "ack ok、set_default=1、default_pending=windows" 'ack | grep -q "^default_windows:ok:" && dumpm | grep -q "set_default=1" && [ "$(echo "$OUT" | sed -n "s/^default_pending=//p")" = windows ]'
-rm -rf "$T/esp/EFI/Microsoft"; req default_android
-chk "改回 Android 不要求 Windows 在：ack ok、set_default=2" 'ack | grep -q "^default_android:ok:" && dumpm | grep -q "set_default=2"'
-run action ""
-chk "开机完成时导出 default_pending=android（入口还没应用）" '[ "$(p default_pending)" = android ]'
+echo "═ B3 五类请求：ack = <请求>:ok:<pid>-<序号>；写的变量一律 NV|BS|RT，写完置回 immutable"
+bfresh 7f
+req menu
+chk "menu ⇒ LoaderConfigTimeoutOneShot = menu-force（数据 22 字节）" '[[ "$(ack)" =~ ^menu:ok:[0-9]+-1$ ]] && [ "$(efhex LoaderConfigTimeoutOneShot)" = "$(var menu-force)" ] && h=$(efhex LoaderConfigTimeoutOneShot) && [ $(( ${#h} / 2 - 4 )) = 22 ]'
+chk "ring 清回 0" '[ "$(echo "$OUT" | sed -n "s/^ring=//p")" = 0 ]'
+req oneshot_1
+chk "oneshot_1 ⇒ LoaderEntryOneShot = windows-boot-manager" '[[ "$(ack)" =~ ^oneshot_1:ok: ]] && [ "$(efhex LoaderEntryOneShot)" = "$(var windows-boot-manager)" ]'
+req default_2
+chk "default_2 ⇒ LoaderEntryDefault = debian-12.conf、0444；default 与 default_index 跟着更新" '[[ "$(ack)" =~ ^default_2:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var debian-12.conf)" ] && [ "$(vmode LoaderEntryDefault)" = 444 ] && [ "$(p default)" = debian-12.conf ] && [ "$(p default_index)" = 2 ]'
+req default_android
+chk "default_android ⇒ LoaderEntryDefault = LoaderEntrySelected 的值（改写已有的 immutable 变量）" '[[ "$(ack)" =~ ^default_android:ok: ]] && [ "$(efhex LoaderEntryDefault)" = "$(var gk3-android)" ] && [ "$(p default_index)" = 0 ] && [ "$(sets)" -ge 2 ]'
+req default_clear
+chk "default_clear ⇒ 删除；default 空、default_index=-1" '[[ "$(ack)" =~ ^default_clear:ok: ]] && [ "$(efhex LoaderEntryDefault)" = absent ] && [ -z "$(p default)" ] && [ "$(p default_index)" = -1 ]'
 
-echo "═ S29 关机标记（rc 的 on shutdown → --gk3-mark-poweroff）"
-po() {   # po <sys.powerctl> <ro.boot.gk3boot.mode>
-    printf 'sys.powerctl=%s\nro.boot.gk3boot.mode=%s\n' "$1" "$2" > "$T/props"
-    OUT=$(GK3T_PROPS="$T/props" "$D" poweroff 2>>"$T/log")
-}
-fresh V1; "$D" mkmisc "$T/misc.img" 0; "$D" recset "$T/misc.img" default_os=2
-po reboot action
-chk "重启 ⇒ 不写、返回 0" '[ "$OUT" = rc=0 ] && dumpm | grep -q "clean_poweroff=0"'
-po shutdown,userrequested observe
-chk "这次不是经动作模式的入口开的机（没有预置 OneShot）⇒ 不写" 'dumpm | grep -q "clean_poweroff=0"'
-po shutdown,userrequested ""
-chk "直连开机 ⇒ 不写" 'dumpm | grep -q "clean_poweroff=0"'
-po shutdown,userrequested action
-chk "关机 + 动作模式 + 默认 Windows ⇒ clean_poweroff=1、rc=0" '[ "$OUT" = rc=0 ] && dumpm | grep -q "clean_poweroff=1"'
-"$D" mkmisc "$T/misc.img" 0; "$D" recset "$T/misc.img" default_os=1; po shutdown action
-chk "默认 Android ⇒ 不写" 'dumpm | grep -q "clean_poweroff=0"'
-"$D" recset "$T/misc.img" default_os=1 set_default=1; po shutdown action
-chk "缓存 Android 但已请求 Windows（入口下次先应用）⇒ 写" 'dumpm | grep -q "clean_poweroff=1"'
-"$D" nomisc "$T/misc.img"; M0=$(md5q "$T/misc.img"); po shutdown action
-chk "没有记录 ⇒ 不建、rc=0" '[ "$OUT" = rc=0 ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
+echo "═ B4 Android 待办（BCB 非空、当前槽未标成功）时拒绝 oneshot，其余请求照常"
+bfresh 7f; "$D" bcb "$T/misc.img" boot-recovery; blis >/dev/null; OS0=$(efhex LoaderEntryOneShot)
+req oneshot_1
+chk "BCB 的 command 非空 ⇒ error:android-pending、OneShot 不变" '[[ "$(ack)" =~ ^oneshot_1:error:android-pending: ]] && [ "$(efhex LoaderEntryOneShot)" = "$OS0" ]'
+bfresh 7f; "$D" bcab "$T/misc.img" b 0
+req oneshot_1
+chk "当前槽 _b 未标成功（OTA 新槽验证中）⇒ error:android-pending" '[[ "$(ack)" =~ ^oneshot_1:error:android-pending: ]] && [ "$(efhex LoaderEntryOneShot)" = absent ]'
+req default_1
+chk "default_1 不受限 ⇒ ok" '[[ "$(ack)" =~ ^default_1:ok: ]]'
+req menu
+chk "menu 不受限 ⇒ ok" '[[ "$(ack)" =~ ^menu:ok: ]]'
 
-echo "═ S30 入口记的 intent_dropped / default_reset 进 notify；to_windows / default_set 不打扰"
-fresh V1; "$D" mkmisc "$T/misc.img" 0 to_windows default_set intent_dropped default_reset; run observe ""
-chk "notify = intent_dropped,default_reset" '[ "$(p notify)" = "intent_dropped,default_reset" ]'
-"$D" dump "$T/misc.img" > "$T/dump"
-chk "四条全部置已通知" '! grep -q "notified=0" "$T/dump"'
+echo "═ B5 外层没有导出 LoaderEntrySelected ⇒ 一律 error:no-bli，不写任何变量"
+bfresh 7f; rm "$EVF/LoaderEntrySelected-$GUID"; E0=$(efsnap)
+for r in menu oneshot_0 default_0 default_android default_clear; do
+    req $r >/dev/null; chk "$r ⇒ error:no-bli" '[[ "$(ack)" =~ ^$r:error:no-bli: ]]'
+done
+chk "变量一个没动" '[ "$(efsnap)" = "$E0" ]'
+
+echo "═ B6 LoaderFeatures 缺对应的位 ⇒ error:feature"
+bfresh 1; E0=$(efsnap)
+for r in menu oneshot_0 default_0 default_android default_clear; do
+    req $r >/dev/null; chk "只有 bit0：$r ⇒ error:feature" '[[ "$(ack)" =~ ^$r:error:feature: ]]'
+done
+chk "变量一个没动" '[ "$(efsnap)" = "$E0" ]'
+bfresh 2
+req menu >/dev/null; chk "只有 bit1：menu ⇒ ok" '[[ "$(ack)" =~ ^menu:ok: ]]'
+req oneshot_0 >/dev/null; chk "只有 bit1：oneshot_0 ⇒ error:feature" '[[ "$(ack)" =~ ^oneshot_0:error:feature: ]]'
+req default_0 >/dev/null; chk "只有 bit1：default_0 ⇒ error:feature" '[[ "$(ack)" =~ ^default_0:error:feature: ]]'
+
+echo "═ B7 序号越界 ⇒ error:index"
+bfresh 7f
+req oneshot_3 >/dev/null; chk "3 个条目、oneshot_3 ⇒ error:index" '[[ "$(ack)" =~ ^oneshot_3:error:index: ]]'
+req default_15 >/dev/null; chk "default_15 ⇒ error:index" '[[ "$(ack)" =~ ^default_15:error:index: ]]'
+
+echo "═ B8 超过 91 字节的 ID 跳过、不占序号；最多导出 16 个"
+LONG=$(printf 'x%.0s' $(seq 1 92))
+bfresh 7f; "$D" efv-set LoaderEntries 6 gk3-android "$LONG" windows-boot-manager; blis
+chk "entries=2、entry.0=gk3-android、entry.1=windows-boot-manager、没有 entry.2" '[ "$(p entries)" = 2 ] && [ "$(p entry.0)" = gk3-android ] && [ "$(p entry.1)" = windows-boot-manager ] && [ -z "$(p entry.2)" ]'
+req default_1 >/dev/null
+chk "default_1 ⇒ windows-boot-manager" '[ "$(efhex LoaderEntryDefault)" = "$(var windows-boot-manager)" ]'
+bfresh 7f; "$D" efv-set LoaderEntries 6 $(seq -f 'e%g' 0 17); blis
+chk "18 个条目 ⇒ entries=16、entry.15=e15、没有 entry.16" '[ "$(p entries)" = 16 ] && [ "$(p entry.15)" = e15 ] && [ -z "$(p entry.16)" ]'
+
+echo "═ B9 不认识的请求 ⇒ error:unknown-request"
+bfresh 7f
+for r in bogus oneshot_16 oneshot_01 default_x next_windows default_windows; do
+    req $r >/dev/null; chk "$r ⇒ error:unknown-request" '[[ "$(ack)" =~ ^$r:error:unknown-request: ]]'
+done
+
+echo "═ B10 写变量失败 ⇒ error:efivars；efivarfs 没挂上 ⇒ bli=0、error 记 efivars"
+bfresh 7f; chmod 0555 "$EVF"
+req menu >/dev/null; chk "新建变量失败 ⇒ menu:error:efivars" '[[ "$(ack)" =~ ^menu:error:efivars: ]]'
+chmod 0755 "$EVF"
+export GK3T_NO_EFIVARFS=1; blis; req menu >/dev/null; R0=$(ack); boot $S1 V0 0 b >/dev/null; unset GK3T_NO_EFIVARFS
+chk "bli=0、请求 error:no-bli、开机完成时 error 含 efivars" '[ "$(p bli)" = 0 ] && [[ "$R0" =~ ^menu:error:no-bli: ]] && echo "$(p error)" | grep -q efivars'
+
+echo "═ P1 HAL 启动后导出：bli、self、entries、entry.<i>、menu_ok/oneshot_ok/default_ok、default、default_index"
+bfresh 7fff; "$D" efv-set LoaderEntryDefault 7 auto-windows; blis
+chk "bli=1 self=gk3-android entries=3、entry.0–2 按原顺序" '[ "$(p bli)" = 1 ] && [ "$(p self)" = gk3-android ] && [ "$(p entries)" = 3 ] && [ "$(p entry.0) $(p entry.1) $(p entry.2)" = "gk3-android windows-boot-manager debian-12.conf" ]'
+chk "三个 _ok 都是 1；default=auto-windows 不在条目里 ⇒ default_index=-1" '[ "$(p menu_ok)$(p oneshot_ok)$(p default_ok)" = 111 ] && [ "$(p default)" = auto-windows ] && [ "$(p default_index)" = -1 ]'
+bfresh 2; "$D" efv-set LoaderEntryDefault 7 WINDOWS-BOOT-MANAGER; blis
+chk "LoaderFeatures=0x2 ⇒ menu_ok=1 oneshot_ok=0 default_ok=0；ID 不分大小写 ⇒ default_index=1" '[ "$(p menu_ok)$(p oneshot_ok)$(p default_ok)" = 100 ] && [ "$(p default)" = WINDOWS-BOOT-MANAGER ] && [ "$(p default_index)" = 1 ]'
+
+echo "═ P2 开机完成后 HAL 的属性齐全（done 最后写）"
+bfresh 7fff; printf 'ro.boot.gk3boot.s1=%s\nro.boot.gk3boot.dir=V0\nro.boot.slot_suffix=_b\nro.boot.bootloader=gk3boot-0.4.0\nro.boot.gk3boot.dispatch=1\n' "$S1" > "$T/props"
+OUT=$(GK3T_PROPS="$T/props" "$D" run 2>"$T/log")
+chk "bli、self、entries、version、stage1、executor、streak、error、done 都有值" '[ "$(p bli)" = 1 ] && [ "$(p self)" = gk3-android ] && [ "$(p entries)" = 3 ] && [ "$(p version)" = 0.4.0 ] && [ "$(p stage1)" = "$S1" ] && [ "$(p executor)" = 1 ] && [ "$(p streak)" = 0 ] && [ -z "$(p error)" ] && [ -n "$(p done)" ]'
+
+echo "═ P3 rc：35 个请求值逐一按字面值转写并置 ring；on shutdown 调 --gk3-shutdown"
+RCF=$BC/android.hardware.boot-service.gaokun3.rc
+want=$(printf '%s\n' menu oneshot_{0..15} default_{0..15} default_android default_clear | LC_ALL=C sort)
+got=$(sed -n 's/^on property:sys.gaokun3.bootreq=//p' "$RCF" | LC_ALL=C sort)
+chk "触发器正好是这 35 个值" '[ "$got" = "$want" ] && [ "$(echo "$got" | grep -c .)" = 35 ]'
+chk "每个触发器下面两行：request <同一个值>、ring 1" 'awk '"'"'/^on property:sys.gaokun3.bootreq=/ { v = substr($0, index($0, "=") + 1); getline a; getline b; if (a != "    setprop vendor.gaokun3.bootentry.request " v || b != "    setprop vendor.gaokun3.bootentry.ring 1") bad = 1; n++ } END { exit !(n == 35 && !bad) }'"'"' "$RCF"'
+chk "on shutdown 调 --gk3-shutdown，不再有 --gk3-mark-poweroff" 'grep -qx "    exec - root root -- /vendor/bin/hw/android.hardware.boot-service.gaokun3 --gk3-shutdown" "$RCF" && ! grep -q mark-poweroff "$RCF"'
+
+echo "═ P4 rc 里的每个值 HAL 都认得（16 个条目、全部功能位、没有待办 ⇒ 全部 ok）"
+bfresh 7fff; "$D" efv-set LoaderEntries 6 $(seq -f 'e%g' 0 15); NOK=0
+for r in $got; do req $r >/dev/null; [[ "$(ack)" =~ ^$r:ok: ]] || { NOK=$((NOK + 1)); echo "    $r ⇒ $(ack)"; }; done
+chk "35 个请求都回 ok" '[ "$NOK" = 0 ]'
+
+# ── V：EfiVars（efivarfs 上的变量读写）：假 efivarfs 是 $T/efivars 目录，immutable 用文件的写权限位表示（shim.h）──
+EV=$T/efivars
+efv() { OUT=$("$D" "$@" 2>>"$T/log"); }
+evp() { echo "$OUT" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -1; }
+evmode() { stat -c %a "$EV/$1-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"; }
+U16_ANDROID=67006b0033002d0061006e00640072006f0069006400   # "gk3-android" 的 UTF-16LE
+
+echo "═ V1 新建变量：属性 07 00 00 00 + UTF-16LE + 00 00，一次写入；写完读回、置回 immutable"
+rm -rf "$T"; mkdir -p "$EV"
+efv efv-write LoaderEntryOneShot gk3-android
+chk "ok=1、文件字节 = 07000000 + gk3-android 的 UTF-16LE + 0000" '[ "$(evp ok)" = 1 ] && [ "$("$D" efv-hex LoaderEntryOneShot)" = "07000000${U16_ANDROID}0000" ]'
+chk "写完置回 immutable（0444）、SETFLAGS 调过" '[ "$(evmode LoaderEntryOneShot)" = 444 ] && [ "$(echo "$OUT" | sed -n "s/^ioctl get=[0-9]* set=//p")" -ge 1 ]'
+
+echo "═ V2 改写已有的 immutable 变量：先清 immutable 再写，之后照样 immutable"
+efv efv-write LoaderEntryOneShot auto-windows
+chk "ok=1、读出来是新值、仍是 0444" '[ "$(evp ok)" = 1 ] && [ "$("$D" efv-read LoaderEntryOneShot | sed -n "s/^ok=1 value=//p")" = auto-windows ] && [ "$(evmode LoaderEntryOneShot)" = 444 ]'
+chk "GETFLAGS ≥ 2 次、SETFLAGS ≥ 2 次（清、设回）" '[ "$(echo "$OUT" | sed -n "s/^ioctl get=\([0-9]*\) .*/\1/p")" -ge 2 ] && [ "$(echo "$OUT" | sed -n "s/^ioctl get=[0-9]* set=//p")" -ge 2 ]'
+
+echo "═ V3 删除 immutable 变量：清 immutable 后 unlink，确认已不存在；不存在的变量算删除成功"
+efv efv-delete LoaderEntryOneShot
+chk "ok=1、文件没了、SETFLAGS 调过" '[ "$(evp ok)" = 1 ] && [ "$("$D" efv-hex LoaderEntryOneShot)" = absent ] && [ "$(echo "$OUT" | sed -n "s/^ioctl get=[0-9]* set=//p")" -ge 1 ]'
+efv efv-delete LoaderEntryOneShot
+chk "再删一次：ok=1、没有调 ioctl" '[ "$(evp ok)" = 1 ] && [ "$(echo "$OUT" | sed -n "s/^ioctl //p")" = "get=0 set=0" ]'
+
+echo "═ V4 读：外层写的易失变量（属性 06）、LoaderEntries 列表、LoaderFeatures、非 ASCII 的 ID"
+"$D" efv-set LoaderEntrySelected 6 gk3-android
+"$D" efv-set LoaderEntries 6 gk3-android windows-boot-manager "Linux 系统" auto-reboot-to-firmware-setup
+"$D" efv-set-u64 LoaderFeatures 7fff
+efv efv-read LoaderEntrySelected
+chk "LoaderEntrySelected = gk3-android" '[ "$(evp ok)" = 1 ] && [ "$(echo "$OUT" | sed -n "s/^ok=1 value=//p")" = gk3-android ]'
+efv efv-list LoaderEntries
+chk "LoaderEntries 四项、按原顺序、UTF-8 解码正确" '[ "$(echo "$OUT" | sed -n "s/^ok=1 n=//p")" = 4 ] && [ "$(echo "$OUT" | sed -n "s/^item=//p" | tr "\n" "|")" = "gk3-android|windows-boot-manager|Linux 系统|auto-reboot-to-firmware-setup|" ]'
+efv efv-u64 LoaderFeatures
+chk "LoaderFeatures = 0x7fff" '[ "$(echo "$OUT" | sed -n "s/^ok=1 value=//p")" = 0x7fff ]'
+efv efv-read LoaderEntryDefault
+chk "不存在的变量 ⇒ ok=0" '[ "$(evp ok)" = 0 ]'
+: > "$EV/LoaderEntryDefault-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"; efv efv-read LoaderEntryDefault
+chk "空文件（尚未提交的变量）⇒ ok=0" '[ "$(evp ok)" = 0 ]'
+printf '\006\000\000\000a\000b' > "$EV/LoaderEntryDefault-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"; efv efv-read LoaderEntryDefault
+chk "数据为奇数长度 ⇒ ok=0" '[ "$(evp ok)" = 0 ]'
+
+echo "═ V5 写失败：目录不可写（新建失败）⇒ ok=0；efivarfs 没挂上 ⇒ Mounted()=0"
+rm -rf "$EV"; mkdir -p "$EV"; chmod 0555 "$EV"
+efv efv-write LoaderConfigTimeoutOneShot menu-force
+chk "ok=0、没有留下文件" '[ "$(evp ok)" = 0 ] && [ "$("$D" efv-hex LoaderConfigTimeoutOneShot)" = absent ]'
+chmod 0755 "$EV"
+efv efv-mounted
+chk "假 efivarfs ⇒ mounted=1" '[ "$(evp mounted)" = 1 ]'
+OUT=$(GK3T_NO_EFIVARFS=1 "$D" efv-mounted 2>>"$T/log")
+chk "GK3T_NO_EFIVARFS ⇒ mounted=0" '[ "$(evp mounted)" = 0 ]'
+
+# ── E：找 ESP（EspSlot.cpp）：EFI/gk3boot/gk3boot.efi 是普通文件，或 loader/entries 里有 *-android-*.conf ──
+ED=$T/dev/block
+esp_new() { mkdir -p "$ED/$1/EFI/gk3boot"; printf 'MZstage1' > "$ED/$1/EFI/gk3boot/gk3boot.efi"; }
+esp_old() { mkdir -p "$ED/$1/loader/entries"; printf 'linux /%s/android/slot_a/Image\n' $MID > "$ED/$1/loader/entries/$MID-android-a.conf"; }
+esp_win() { mkdir -p "$ED/$1/EFI/Microsoft/Boot"; printf 'MZwin' > "$ED/$1/EFI/Microsoft/Boot/bootmgfw.efi"; }
+efresh() { rm -rf "$T"; mkdir -p "$ED/by-name" "$T/mnt"; }
+ego() { OUT=$(GK3T_MOUNT_LOG="$T/mlog" "$B/espdrv" 2>>"$T/log"); echo "$OUT" | sed 's/^/    /'; }
+
+echo "═ E1 by-name/esp 是新布局（只有第一级，没有 loader/entries）⇒ 用它"
+efresh; esp_new nvme0n1p5; ln -s ../nvme0n1p5 "$ED/by-name/esp"; ego
+chk "ok=1 dev=by-name/esp、两次都是只读挂（先探测、再正式挂）、内容判据当场认出（不是按名字退回）" '[ "$OUT" = "ok=1 dev=$ED/by-name/esp" ] && [ "$(grep -c "^ro vfat $ED/by-name/esp " "$T/mlog")" = 2 ] && ! grep -q "falling back" "$T/log"'
+
+echo "═ E2 by-name/esp 是 Windows 自己的 ESP，by-name/EFI_system_partition 是旧布局（只有直连条目）⇒ 用后者"
+efresh; esp_win nvme0n1p1; esp_old nvme0n1p6; ln -s ../nvme0n1p1 "$ED/by-name/esp"; ln -s ../nvme0n1p6 "$ED/by-name/EFI_system_partition"; ego
+chk "ok=1 dev=by-name/EFI_system_partition" '[ "$OUT" = "ok=1 dev=$ED/by-name/EFI_system_partition" ]'
+
+echo "═ E3 by-name 只有 Windows 的 ESP，另一个分区是新布局 ⇒ 按内容找到它"
+efresh; esp_win nvme0n1p1; esp_new nvme0n1p5; ln -s ../nvme0n1p1 "$ED/by-name/EFI_system_partition"; ego
+chk "ok=1 dev=nvme0n1p5" '[ "$OUT" = "ok=1 dev=$ED/nvme0n1p5" ]'
+
+echo "═ E4 by-name/esp 上的 EFI/gk3boot/gk3boot.efi 是个目录（不是第一级）⇒ 不算，按内容找到真正的那个"
+efresh; mkdir -p "$ED/nvme0n1p7/EFI/gk3boot/gk3boot.efi"; esp_new nvme0n1p5; ln -s ../nvme0n1p7 "$ED/by-name/esp"; ego
+chk "ok=1 dev=nvme0n1p5" '[ "$OUT" = "ok=1 dev=$ED/nvme0n1p5" ]'
+
+echo "═ E5 by-name/esp 上只有 gk3-android.conf、没有第一级（不匹配 *-android-*.conf）⇒ 内容不符，最后仍退回 by-name/esp"
+efresh; mkdir -p "$ED/nvme0n1p5/loader/entries"; printf 'title Android\n' > "$ED/nvme0n1p5/loader/entries/gk3-android.conf"; ln -s ../nvme0n1p5 "$ED/by-name/esp"; ego
+chk "ok=1 dev=by-name/esp、日志说按名字退回" '[ "$OUT" = "ok=1 dev=$ED/by-name/esp" ] && grep -q "falling back to $ED/by-name/esp" "$T/log"'
+
+echo "═ E6 没有 by-name、也没有哪个分区像 ⇒ 挂不上"
+efresh; esp_win nvme0n1p1; ego
+chk "ok=0" '[ "$OUT" = "ok=0 dev=-" ]'
 
 echo "═ ASan/UBSan 报告"
-chk "日志里没有 sanitizer 报错" '! grep -q "ERROR: AddressSanitizer\|runtime error" "$T/log"'
+chk "没有 sanitizer 报告（$B/san.*）" '! ls "$B"/san.* >/dev/null 2>&1'
 echo "══ 通过 ${PASS}，失败 ${FAIL}"
 [ "$FAIL" = 0 ]

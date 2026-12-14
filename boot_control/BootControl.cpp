@@ -1,9 +1,9 @@
 /*
- * boot_control HAL for gaokun3.
+ * gaokun3的boot_control HAL。
  *
- * Based on hardware/interfaces/boot/aidl/default/BootControl.cpp. Two methods
- * differ to mirror slot changes into the ESP; everything else preserves
- * upstream behaviour for bootctl(1), update_engine and update_verifier.
+ * 基于hardware/interfaces/boot/aidl/default/BootControl.cpp，行为与上游相同（bootctl(1)、update_engine、
+ * update_verifier照常工作）。切槽与标记成功只改misc：外层启动管理器的条目一律指向gk3boot的第一级，
+ * 由第二级按misc里的bootloader_control选槽，所以不再把槽镜像到loader.conf的default行。
  *
  * Copyright (C) 2022 The Android Open Source Project
  * Copyright 2026 The gaokun-android contributors
@@ -15,8 +15,6 @@
 #include <cstdint>
 
 #include <android-base/logging.h>
-
-#include "EspSlot.h"
 
 using HIDLMergeStatus = ::android::bootable::BootControl::MergeStatus;
 using ndk::ScopedAStatus;
@@ -115,15 +113,6 @@ ScopedAStatus BootControl::markBootSuccessful() {
         return ScopedAStatus::fromServiceSpecificErrorWithMessage(COMMAND_FAILED,
                                                                   "Operation failed");
     }
-    // gaokun3: re-assert the ESP default for the slot we just proved good.
-    // Normally redundant — setActiveBootSlot already wrote it — but it makes
-    // the ESP self-healing if loader.conf was ever edited by hand or if a
-    // write was lost to a torn vfat update.
-    int current = impl_.GetCurrentSlot();
-    if (!gaokun3::SetEspDefaultSlot(current)) {
-        LOG(WARNING) << "markBootSuccessful: could not refresh ESP default for slot " << current
-                     << " (misc is still correct; the machine will boot the old entry)";
-    }
     return ScopedAStatus::ok();
 }
 
@@ -135,14 +124,6 @@ ScopedAStatus BootControl::setActiveBootSlot(int32_t in_slot) {
     if (!impl_.SetActiveBootSlot(in_slot)) {
         return ScopedAStatus::fromServiceSpecificErrorWithMessage(COMMAND_FAILED,
                                                                   "Operation failed");
-    }
-    // gaokun3: systemd-boot cannot read misc, so mirror the switch into
-    // loader.conf. This MUST be reported as a failure if it does not stick —
-    // otherwise update_engine would believe slot B is active while the
-    // firmware keeps booting slot A, and the update would silently vanish.
-    if (!gaokun3::SetEspDefaultSlot(in_slot)) {
-        return ScopedAStatus::fromServiceSpecificErrorWithMessage(
-                COMMAND_FAILED, "misc updated but ESP loader.conf could not be written");
     }
     return ScopedAStatus::ok();
 }
