@@ -596,11 +596,12 @@ EspResult OnePass(Pass* p) {
     }
     r.mounted = true;
     std::set<std::string> doomed;
+    // 不清理的原因在只读的一遍里记：这一遍每次都运行，不清理时没有变更，读写的一遍不会运行。
     if (!Exists(EntriesDir() + "/" + kAndroidEntry)) {
-        if (!p->dry) LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry << " is missing; not cleaning up";
+        if (p->dry) LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry << " is missing; not cleaning up";
         r.error = "entry-missing";
     } else if (!AndroidEntryUsable()) {
-        if (!p->dry)
+        if (p->dry)
             LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry
                        << " would not boot Android through the first stage /EFI/gk3boot/gk3boot.efi; not cleaning up";
         r.error = "entry-unusable";
