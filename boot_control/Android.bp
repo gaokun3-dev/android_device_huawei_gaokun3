@@ -2,13 +2,12 @@
 // gaokun3的boot_control HAL。
 //
 // 选槽与AOSP的default服务相同：libboot_control原样使用，bootloader_control留在misc里，bootctl与update_engine
-// 不需改动。本机由gk3boot（外层启动管理器条目所指的第一级，再到版本目录里的第二级）读misc选槽，
+// 不需改动。本机由gk3boot（外层启动管理器条目所指的第一级，再到boot镜像second段里的第二级）读misc选槽，
 // 所以HAL不再改写ESP上的loader.conf。
 //
 // 不用android.hardware.boot-service.default，是因为同一进程还承担本机专有的工作（都在后台线程里）：
 //   - EspSlot.cpp：找到并挂载ESP；
-//   - Gk3Boot.cpp：开机完成时按本次开机经过的gk3boot版本改写misc里GK3记录的版本块（试启动的提交或作废），
-//     整理ESP上gk3boot的文件（指针文件、登记文件、版本目录），并在从旧布局迁移后清理旧的启动项；
+//   - Gk3Boot.cpp：开机完成时清零misc里GK3记录的boot_streak、导出事件，并在从旧布局迁移后清理旧的启动项；
 //   - EfiVars.cpp、Bli.cpp：经efivarfs读写外层启动管理器的Boot Loader Interface变量：Parts的请求（重启到引导菜单
 //     或指定的系统、默认系统）与属性导出；开机完成时删除gk3boot为还在验证的开机写下的LoaderEntryOneShot，必须交给
 //     gk3boot的重启（BCB待执行、新槽验证中或等着启动）写它（--gk3-shutdown）。

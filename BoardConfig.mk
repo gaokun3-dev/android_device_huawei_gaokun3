@@ -50,6 +50,12 @@ TARGET_PREBUILT_KERNEL := device/huawei/gaokun3/prebuilt-boot/vmlinuz.efi
 # 采用boot header v2将kernel、ramdisk与DTB打包在同一分区（v3及以上会拆分至vendor_boot）。
 BOARD_BOOT_HEADER_VERSION := 2
 BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
+# gk3boot的第二级gk3boot.efi（嵌有执行端）放进boot镜像的second段，随ROM走A/B（gk3boot仓库README.md）：ESP上的第一级
+# 只从这一段加载第二级，没有它的boot镜像第一级拒绝启动。boot.img按recovery的规则构建，BOARD_RECOVERY_MKBOOTIMG_ARGS
+# 缺省同BOARD_MKBOOTIMG_ARGS；参数也随META/misc_info.txt的mkbootimg_args进target-files。不用TARGET_BOOTLOADER_IS_2ND：
+# 它要求TARGET_NO_BOOTLOADER为false，target-files随之要一份bootloader镜像。构建系统不知道这个依赖：只换了gk3boot.efi的
+# 增量构建要先删掉$(PRODUCT_OUT)/boot.img。文件由准备脚本按prebuilt-gk3boot/gk3boot.lock下载，核对见device.mk。
+BOARD_MKBOOTIMG_ARGS += --second device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.efi
 # 注意变量名为BOARD_INCLUDE_DTB_IN_BOOTIMG（非BOOT_IMG），误拼会在lunch阶段报错。
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 BOARD_PREBUILT_DTBIMAGE_DIR := device/huawei/gaokun3/prebuilt-boot/dtb

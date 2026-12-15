@@ -40,8 +40,8 @@ if [ -z "$G" ]; then
 fi
 [ -n "$G" ] && [ -f "$G/core/include/gk3core.h" ] ||
     { echo "未找到gk3boot的源码（core/include/gk3core.h）：用GK3BOOT=<gk3boot仓库>指定，版本见prebuilt-gk3boot/gk3boot.lock"; exit 2; }
-grep -q gk3_s1_decide "$G/core/include/gk3core.h" ||
-    { echo "$G 的 libgk3core 没有两级加载的接口（gk3_s1_decide）：要 0.4.0 或更新的 gk3boot"; exit 2; }
+grep -q gk3_s2img_check "$G/core/include/gk3core.h" ||
+    { echo "$G 的 libgk3core 没有第二级放在boot镜像second段的接口（gk3_s2img_check）"; exit 2; }
 B=${GK3_TEST_OUT:-${TMPDIR:-/tmp}/gaokun3-tests}/boot_control; T=$B/t; D=$B/driver
 rm -rf "$B"; mkdir -p "$B/src" "$B/core" "$B/misc"
 BC=$DT/boot_control

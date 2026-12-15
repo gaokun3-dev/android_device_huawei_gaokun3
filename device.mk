@@ -634,17 +634,17 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bin/gaokun3-ota-postinstall.sh:$(TARGET_COPY_OUT_VENDOR)/bin/gaokun3-ota-postinstall.sh
 
-# 统一EFI启动入口（gk3boot仓库，检出于bootable/gk3boot）：第一级gk3boot-stage1.efi、第二级gk3boot.efi与可选的
-# fastboot执行端fastboot.img。随vendor下发，由OTA postinstall部署至ESP：第一级在EFI/gk3boot/下，第二级与执行端
-# 在EFI/gk3boot/<version>/；boot_control HAL（boot_control/Gk3Boot.cpp）不读这些文件，它在开机完成时提交试启动、
-# 清理旧布局并回收旧的版本目录。二进制不入版本库，由准备脚本
-# （vendor/gaokun3-patches/scripts/fetch-gk3boot.py）按prebuilt-gk3boot/gk3boot.lock从gk3boot的release下载
-# （见prebuilt-gk3boot/README.md）；gk3boot.efi与version均存在时才打包安装。
+# 统一EFI启动入口（gk3boot仓库，检出于bootable/gk3boot）：第一级gk3boot-stage1.efi与第二级gk3boot.efi（嵌有执行端）。
+# 第二级经BoardConfig.mk的BOARD_MKBOOTIMG_ARGS放进boot镜像的second段，随ROM走A/B；第一级随vendor下发
+# （/vendor/boot/gk3boot/），由OTA postinstall在ESP上的第一级缺失或不是第一级ABI 2时写入EFI/gk3boot/gk3boot.efi。
+# 二进制不入版本库，由准备脚本（vendor/gaokun3-patches/scripts/fetch-gk3boot.py）按prebuilt-gk3boot/gk3boot.lock从
+# gk3boot的release下载（见prebuilt-gk3boot/README.md）。boot镜像离不开第二级：缺了就停止构建。
 GAOKUN3_GK3BOOT_EFI := $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.efi
 GAOKUN3_GK3BOOT_S1  := $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot-stage1.efi
 GAOKUN3_GK3BOOT_VER := $(LOCAL_PATH)/prebuilt-gk3boot/version
-GAOKUN3_GK3BOOT_FB  := $(LOCAL_PATH)/prebuilt-gk3boot/fastboot.img
-ifneq ($(and $(wildcard $(GAOKUN3_GK3BOOT_EFI)),$(wildcard $(GAOKUN3_GK3BOOT_VER))),)
+ifeq ($(and $(wildcard $(GAOKUN3_GK3BOOT_EFI)),$(wildcard $(GAOKUN3_GK3BOOT_S1)),$(wildcard $(GAOKUN3_GK3BOOT_VER))),)
+$(error $(LOCAL_PATH)/prebuilt-gk3boot/ lacks gk3boot.efi, gk3boot-stage1.efi or version (the boot image carries the second stage): run vendor/gaokun3-patches/scripts/prepare-tree.sh)
+endif
 # 本目录里的产物须是gk3boot.lock钉住的版本：与bootable/gk3boot编出的libgk3core出自同一提交。
 GAOKUN3_GK3BOOT_LOCK_VER := $(shell sed -n 's/^version=//p' $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.lock)
 ifneq ($(shell head -n 1 $(GAOKUN3_GK3BOOT_VER)),$(GAOKUN3_GK3BOOT_LOCK_VER))
@@ -655,23 +655,16 @@ endif
 ifneq ($(shell grep -qaF androidboot.force_normal_boot $(GAOKUN3_GK3BOOT_EFI) && echo yes),yes)
 $(error $(GAOKUN3_GK3BOOT_EFI) predates recovery-as-boot (no androidboot.force_normal_boot): see prebuilt-gk3boot/README.md)
 endif
-# 两级布局（gk3boot 0.4.0起）：HAL与postinstall经第一级启动第二级。第二级要认得第一级交来的参数（两样都要有：
-# 只看gk3.s1abi=认不出加入androidboot.gk3boot.s1之前的开发版本），第一级要在，否则停止构建。
-ifneq ($(shell grep -qaF gk3.s1abi= $(GAOKUN3_GK3BOOT_EFI) && grep -qaF androidboot.gk3boot.s1 $(GAOKUN3_GK3BOOT_EFI) && echo yes),yes)
-$(error $(GAOKUN3_GK3BOOT_EFI) predates the two-stage layout (no gk3.s1abi= or androidboot.gk3boot.s1): see prebuilt-gk3boot/README.md)
+# second段里的第二级：第一级只加载带"gk3boot-second s1abi=2 "标记的（gk3_s2img_check）；第一级要是ABI 2的
+# （postinstall按标记"gk3boot-stage1 <版本> s1abi=2"判断ESP上的那一份要不要换），否则停止构建。
+ifneq ($(shell grep -qaF 'gk3boot-second s1abi=2 ' $(GAOKUN3_GK3BOOT_EFI) && echo yes),yes)
+$(error $(GAOKUN3_GK3BOOT_EFI) is not a second stage for the first stage ABI 2 (no gk3boot-second s1abi=2 marker): see prebuilt-gk3boot/README.md)
 endif
-ifneq ($(shell grep -qaF 'gk3boot-stage1 ' $(GAOKUN3_GK3BOOT_S1) 2>/dev/null && echo yes),yes)
-$(error $(GAOKUN3_GK3BOOT_S1) is missing or is not a gk3boot first stage: run vendor/gaokun3-patches/scripts/prepare-tree.sh)
+ifneq ($(shell LC_ALL=C grep -qaE 'gk3boot-stage1 [A-Za-z0-9._+-]+ s1abi=2' $(GAOKUN3_GK3BOOT_S1) && echo yes),yes)
+$(error $(GAOKUN3_GK3BOOT_S1) is not a gk3boot first stage of ABI 2: run vendor/gaokun3-patches/scripts/prepare-tree.sh)
 endif
 PRODUCT_COPY_FILES += \
-    $(GAOKUN3_GK3BOOT_EFI):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/gk3boot.efi \
-    $(GAOKUN3_GK3BOOT_S1):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/gk3boot-stage1.efi \
-    $(GAOKUN3_GK3BOOT_VER):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/version
-ifneq ($(wildcard $(GAOKUN3_GK3BOOT_FB)),)
-PRODUCT_COPY_FILES += \
-    $(GAOKUN3_GK3BOOT_FB):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/fastboot.img
-endif
-endif
+    $(GAOKUN3_GK3BOOT_S1):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/gk3boot-stage1.efi
 
 # 硬件视频编解码（external/v4l2_codec2 + 内核qcom-iris驱动，详见docs/dev/audio-video.md）：
 # - 使用AIDL服务android.hardware.media.c2-service-v4l2（非上游README中的旧HIDL模块）；
