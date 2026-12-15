@@ -11,8 +11,8 @@ on property:sys.boot_completed=1
     setprop vendor.gaokun3.boot.done 1
 
 # 本ROM不读persist.vendor.gaokun3.gk3boot，但A/B回滚到的旧ROM（1.0.0及其候选版本）仍按它工作：off模式（空值也算off）
-# 下旧ROM认不出第一级EFI/gk3boot/gk3boot.efi，会把EFI/gk3boot/下的版本目录全部当作无人引用删掉，第一级从此无版本可加载。
-# 这里把off与空值改回旧ROM的默认值action（持久属性加载之后触发，改写随即持久保存）；observe不改。action与observe
+# 下旧ROM认不出第一级EFI/gk3boot/gk3boot.efi，会把EFI/gk3boot/下的子目录全部当作无人引用删掉（第二级放进boot镜像之后，
+# 那里只剩日志等目录）。这里把off与空值改回旧ROM的默认值action（持久属性加载之后触发，改写随即持久保存）；observe不改。action与observe
 # 在ESP上没有名字像直连条目的文件时不改动ESP；有的话（用户保留的直连条目、新槽还没开机完成就回滚）按旧布局重新
 # 部署、回收其余版本目录，Android仍可经旧条目启动。空值的触发器在属性没有设置时也会触发，写成的action与旧ROM的
 # 缺省相同。
