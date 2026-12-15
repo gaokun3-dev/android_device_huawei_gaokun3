@@ -19,13 +19,13 @@
 #   停用的 s2_trial_failed、s2_fallback 照样标为已通知、不进名单；HAL 不认识的字节（停用的第二级版本块、last_slot、
 #   停用字段、保留区、同块里记录之后的字节）原样带过，上一版第二级给的 ro.boot.gk3boot.dir / .trial 不再有作用；
 #   无记录时退回 cmdline 的 event、不建记录；以后格式的记录不写；misc 读不了、ESP 挂不上时记 error。
-# - 经第一级的正常开机（新布局）只读挂一次 ESP，对 ESP、misc 与启动管理器变量零写入；上一版设计留在 ESP 上的版本目录、
-#   指针文件与登记文件不碰；不经第一级（ro.boot.gk3boot.s1 为空）时不挂 ESP。
+# - 经第一级的正常开机（新布局）只读挂一次 ESP，对 ESP、misc 与启动管理器变量零写入；不经第一级（ro.boot.gk3boot.s1
+#   为空）时不挂 ESP。
 # - executor 属性（ro.boot.gk3boot.dispatch=1 且 ro.boot.gk3boot.executor=1 时为 1，与 ESP 上的文件无关）、version、stage1。
 # - 从旧布局迁移之后的清理：只看是否经第一级启动、gk3-android.conf 能否经第一级启动，与 GK3 记录无关（记录无效、misc
 #   读不了照样清理）。loader.conf 只删我们的 default 行且其余字节不变、先于删条目；旧条目、直连条目（linux 行改过的保留）、
-#   救援与 recovery 条目、ESP 副本（仍被条目引用的保留）、空的 <mid>/、旧布局的 LoaderEntryDefault；EFI/gk3boot/ 下一概
-#   不碰。gk3-android.conf 缺失或不能经第一级启动时不清理（判定用例在 android-entry-cases.sh，与 postinstall 的测试共用），
+#   救援与 recovery 条目、ESP 副本（仍被条目引用的保留）、空的 <mid>/、EFI/gk3boot/ 下的版本目录（仍被条目引用的保留；
+#   第一级、log/、probe/ 与名字不合版本串的不碰）、旧布局的 LoaderEntryDefault。gk3-android.conf 缺失或不能经第一级启动时不清理（判定用例在 android-entry-cases.sh，与 postinstall 的测试共用），
 #   不经第一级时不清理；断电或进程被杀之后下次接着做。
 # - 启动管理器变量：开机不写 OneShot、重启时只在必须交给 gk3boot（BCB 待执行、当前槽未标成功、下次开机启动另一槽）时写、
 #   迁移清理删掉了这次开机的条目时回到 Android 改用 gk3-android、五类请求、android-pending（BCB 非空、当前槽未标成功）、
@@ -99,11 +99,14 @@ fresh() {   # 新布局（安装器装的）：第一级与 gk3-android.conf；m
     printf 'title      Android\nsort-key   0gk3\nefi        /EFI/gk3boot/gk3boot.efi\n' > "$TE/gk3-android.conf"
     "$D" nomisc "$T/misc.img"
 }
-leftover() {   # 上一版设计（第二级在 ESP 的版本目录里）留下的版本目录、指针文件、登记文件与日志：已没有程序读取
-    mkdir -p "$GD/0.4.0" "$GD/0.4.1" "$GD/log"
-    printf 'MZ gk3boot 0.4.0 gk3.s1abi=' > "$GD/0.4.0/gk3boot.efi"; printf '\037\213 fastboot 0.4.0' > "$GD/0.4.0/fastboot.img"
-    printf 'MZ gk3boot 0.4.1 gk3.s1abi=' > "$GD/0.4.1/gk3boot.efi"; printf '0.4.0\n' > "$GD/current"
-    printf 'GK3TRIAL 1\nversion=0.4.1\nslot=b\ntries=3\nid=1111111111111111\n' > "$GD/trial"; echo l > "$GD/log/boot-0.txt"
+V1=0.2.0-e5.g1111111; V2=0.2.0-e6.g2222222   # v1.0.0 的 HAL 部署的版本目录名（prebuilt-gk3boot/version）
+leftover() {   # 旧条目已不在、EFI/gk3boot/ 下还有 v1.0.0 的版本目录：$V1 被用户自己的条目引用（反斜杠、大写），$V2 没人引用；
+               # 另有日志、gk3probe 的目录与名字不合版本串的目录
+    mkdir -p "$GD/$V1" "$GD/$V2" "$GD/log" "$GD/probe" "$GD/my stuff"
+    printf 'MZ gk3boot %s' $V1 > "$GD/$V1/gk3boot.efi"; printf '\037\213 fastboot %s' $V1 > "$GD/$V1/fastboot.img"
+    printf 'MZ gk3boot %s' $V2 > "$GD/$V2/gk3boot.efi"; printf '\037\213 fastboot %s' $V2 > "$GD/$V2/fastboot.img"
+    echo l > "$GD/log/boot-0.txt"; echo p > "$GD/probe/probe.txt"; echo m > "$GD/my stuff/x"
+    printf 'title my old loader\nefi \\EFI\\GK3BOOT\\%s\\gk3boot.efi\n' $V1 > "$TE/my-old-gk3boot.conf"
 }
 rec() { "$D" mkmisc "$T/misc.img" "$@"; }   # rec <streak> [事件[:notified] …]：有效的 GK3 记录
 boot() {   # boot <s1> <a|b> [属性=值 …]：本次开机的 ro.boot.*，跑开机完成线程
@@ -127,16 +130,21 @@ S0=$(snap); M0=$(md5q "$T/misc.img"); E0=$(efsnap); boot $S1 a
 chk "只读挂一次；ESP、misc 与启动管理器变量都没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ] && [ "$(md5q "$T/misc.img")" = "$M0" ] && [ "$(efsnap)" = "$E0" ]'
 chk "error 空、notify 空、streak=0、日志说没有写入" '[ -z "$(p error)" ] && [ -z "$(p notify)" ] && [ "$(p streak)" = 0 ] && grep -q "mounted read-only, nothing written" "$T/log"'
 
-echo "═ 上一版设计留在 ESP 上的版本目录、指针文件与登记文件 ⇒ 一个也不碰（不回收、不改指针、不删登记文件），零写入"
+echo "═ EFI/gk3boot/ 下 v1.0.0 的版本目录 ⇒ 没人引用的删除，用户条目引用的保留；第一级、log/、probe/、名字不合版本串的不碰"
 fresh; leftover; rec 2
-S0=$(snap); boot $S1 b
-chk "只读挂一次、ESP 没变、error 空" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ] && [ -z "$(p error)" ]'
-chk "EFI/gk3boot 下仍是 0.4.0、0.4.1、current、gk3boot.efi、log、trial" '[ "$(gls)" = "0.4.0 0.4.1 current gk3boot.efi log trial " ]'
+cp "$GD/gk3boot.efi" "$T/s1.want"; boot $S1 b
+chk "读写挂一次、error 空" '[ "$(mounts)" = "ro=1 rw=1" ] && [ -z "$(p error)" ]'
+chk "EFI/gk3boot 下只少了 $V2" '[ "$(gls)" = "$V1 gk3boot.efi log my stuff probe " ] && cmp -s "$T/s1.want" "$GD/gk3boot.efi" && [ -f "$GD/$V1/fastboot.img" ]'
+chk "用户的条目在，日志记下保留 $V1 的原因" '[ -f "$TE/my-old-gk3boot.conf" ] && grep -q "keeping /EFI/gk3boot/$V1/: an entry still uses it" "$T/log"'
 chk "记录照常：streak=2，misc 里清零" '[ "$(p streak)" = 2 ] && "$D" dump "$T/misc.img" | grep -q "valid streak=0"'
+S0=$(snap); boot $S1 b
+chk "再开一次：只读挂一次、ESP 没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ]'
+rm "$TE/my-old-gk3boot.conf"; boot $S1 b
+chk "用户删掉自己的条目之后：$V1 也删除" '[ "$(gls)" = "gk3boot.efi log my stuff probe " ] && [ "$(mounts)" = "ro=1 rw=1" ]'
 
 echo "═ 不经第一级（ro.boot.gk3boot.s1 为空：经旧条目、直连条目进来）⇒ 不挂 ESP；记录照常清 streak、取事件"
 fresh; leftover; rec 3 fallback
-S0=$(snap); boot "" b ro.boot.bootloader=gk3boot-0.3.0
+S0=$(snap); boot "" b ro.boot.bootloader=gk3boot-$V1
 chk "没有挂 ESP、ESP 没变" '[ "$(mounts)" = "ro=0 rw=0" ] && [ "$(snap)" = "$S0" ]'
 chk "streak=3、notify=fallback；misc 里 streak=0、事件已通知" '[ "$(p streak)" = 3 ] && [ "$(p notify)" = fallback ] && "$D" dump "$T/misc.img" | grep -q "valid streak=0" && [ "$(evs)" = "seq=1 fallback slot=1 aux=0 notified=1" ]'
 boot "" b "ro.boot.gk3boot.s1="
@@ -161,7 +169,7 @@ M0=$(md5q "$T/misc.img"); boot $S1 a
 chk "下一次开机：都已通知、streak 0 ⇒ misc 不写、notify 空" '[ "$(md5q "$T/misc.img")" = "$M0" ] && [ -z "$(p notify)" ]'
 
 echo "═ 记录里 HAL 不认识的字节原样带过（停用的第二级版本块 389–527、last_slot、停用字段、保留区）；上一版第二级给的 dir / trial 不再有作用"
-fresh; leftover; rec 1 fallback
+fresh; rec 1 fallback
 "$D" recpoke "$T/misc.img" 21 0302                                          # next_kind、next_slot（停用）
 "$D" recpoke "$T/misc.img" 360 0102                                         # set_default、default_os（停用）
 "$D" recpoke "$T/misc.img" 384 "474b335601$(printf 'a5%.0s' $(seq 139))02"   # GK3V、layout 1、389–527（停用）、last_slot=_b
@@ -170,7 +178,7 @@ R0=$(recbytes 21 1003); S0=$(snap)
 boot $S1 b ro.boot.gk3boot.dir=0.4.1 ro.boot.gk3boot.trial=1
 chk "记录写过：streak 1 → 0、fallback 已通知、last_slot 仍是 _b" '[ "$(p streak)" = 1 ] && [ "$(p notify)" = fallback ] && "$D" dump "$T/misc.img" | grep -q "valid streak=0 last_slot=2" && [ "$(evs)" = "seq=1 fallback slot=1 aux=0 notified=1" ]'
 chk "记录 21–1023 逐字节不变（版本块不提交、不作废、不接管，停用字段不清）" '[ "$(recbytes 21 1003)" = "$R0" ] && [ "$(recbytes 384 5)" = 474b335601 ]'
-chk "ESP 没变、只读挂一次（0.4.1 的目录与登记文件都在）" '[ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
+chk "ESP 没变、只读挂一次" '[ "$(snap)" = "$S0" ] && [ "$(mounts)" = "ro=1 rw=0" ]'
 
 echo "═ misc 无记录（观察模式不写 misc）+ cmdline event=fallback ⇒ notify=fallback、不建记录；经第一级照常只读检查 ESP"
 fresh
@@ -200,7 +208,7 @@ fresh; leftover; rec 0
 boot $S1 a ro.boot.gk3boot.dispatch=1 ro.boot.gk3boot.executor=1
 chk "两个都是 1 ⇒ 1" '[ "$(p executor)" = 1 ]'
 boot $S1 a ro.boot.gk3boot.dispatch=1
-chk "第二级不带执行端（没有 executor）⇒ 0：ESP 上旧版本目录里的 fastboot.img 不算" '[ "$(p executor)" = 0 ] && [ -f "$GD/0.4.0/fastboot.img" ]'
+chk "第二级不带执行端（没有 executor）⇒ 0：ESP 上旧版本目录里的 fastboot.img 不算" '[ "$(p executor)" = 0 ] && [ -f "$GD/$V1/fastboot.img" ]'
 boot $S1 a ro.boot.gk3boot.executor=1
 chk "分派开关未开启（没有 dispatch）⇒ 0" '[ "$(p executor)" = 0 ]'
 for kv in "dispatch=1 executor=0" "dispatch=0 executor=1" "dispatch=1 executor=yes" "dispatch=true executor=1"; do
@@ -221,15 +229,15 @@ MID4=00112233445566778899aabbccddeeff; MID6=ffeeddccbbaa99887766554433221100
 old_entry() { printf 'title      Android\nsort-key   0gk3\nefi        /EFI/gk3boot/gk3boot.efi\noptions    gk3.observe=0 gk3.hint=%s gk3.dispatch=1\n' "$1"; }
 direct() { printf 'title      crDroid\nversion    gaokun3-slot-%s\nsort-key   zandroid%s\noptions    console=tty0 androidboot.slot_suffix=_%s\nlinux      /%s/android/slot_%s/Image\ninitrd     /%s/android/slot_%s/ramdisk.img\n' "$2" "$2" "$2" "$1" "$2" "$1" "$2"; }
 LC0='timeout 5\nconsole-mode keep\neditor no\n'
-mfresh() {   # 从 0.3.0 的旧布局迁移：postinstall 已运行（写好第一级与 gk3-android.conf，旧入口条目改指第一级；0.3.0 的版本目录
-             # 与仍指向它的 gk3prev、gk3boot-tools.conf 照旧），新槽第一次经第一级启动
+mfresh() {   # 从 v1.0.0 的旧布局迁移：postinstall 已运行（写好第一级与 gk3-android.conf，旧入口条目改指第一级；v1.0.0 的版本
+             # 目录与仍指向它的 gk3prev、gk3boot-tools.conf 照旧），新槽第一次经第一级启动
     fresh; rec 0
-    mkdir -p "$GD/0.3.0"; printf 'MZ gk3boot 0.3.0' > "$GD/0.3.0/gk3boot.efi"
+    mkdir -p "$GD/$V1" "$GD/log"; printf 'MZ gk3boot %s' $V1 > "$GD/$V1/gk3boot.efi"; echo l > "$GD/log/boot-0.txt"
     printf "${LC0}default *-android-b.conf\n" > "$T/esp/loader/loader.conf"
     old_entry a > "$TE/gk3boot-android-a.conf"; old_entry b > "$TE/gk3boot-android-b.conf"
-    printf 'efi /EFI/gk3boot/0.3.0/gk3boot.efi\n' > "$TE/gk3boot-android-a.conf.staged"
-    printf 'title      Android (previous loader)\nsort-key   0gk3prev\nefi        /EFI/gk3boot/0.3.0/gk3boot.efi\n' > "$TE/gk3prev-android-b.conf"
-    printf 'title      Android fastboot / boot menu\nsort-key   0gk3tools\nefi        /EFI/gk3boot/0.3.0/gk3boot.efi\noptions    gk3.action=fastboot\n' > "$TE/gk3boot-tools.conf"
+    printf 'efi /EFI/gk3boot/%s/gk3boot.efi\n' $V1 > "$TE/gk3boot-android-a.conf.staged"
+    printf 'title      Android (previous loader)\nsort-key   0gk3prev\nefi        /EFI/gk3boot/%s/gk3boot.efi\n' $V1 > "$TE/gk3prev-android-b.conf"
+    printf 'title      Android fastboot / boot menu\nsort-key   0gk3tools\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.action=fastboot\n' $V1 > "$TE/gk3boot-tools.conf"
     for s in a b; do direct $MID $s > "$TE/$MID-android-$s.conf"; mkdir -p "$T/esp/$MID/android/slot_$s"; printf IMG > "$T/esp/$MID/android/slot_$s/Image"; done
     direct $MID2 a | sed 's#slot_a/Image$#slot_a/Image-custom#' > "$TE/$MID2-android-a.conf"     # 名字像直连条目、linux 行被用户改过
     mkdir -p "$T/esp/$MID2/android/slot_a"; printf IMG > "$T/esp/$MID2/android/slot_a/Image-custom"
@@ -244,18 +252,17 @@ mfresh() {   # 从 0.3.0 的旧布局迁移：postinstall 已运行（写好第�
     "$D" efv-set LoaderEntryDefault 7 gk3boot-android-a.conf; "$D" efv-set LoaderEntryOneShot 7 gk3boot-android-b.conf
 }
 els() { (cd "$TE" && LC_ALL=C ls | tr '\n' ' '); }
-gsnap() { (cd "$GD" && find . -type f | LC_ALL=C sort | while read -r f; do echo "$(md5q "$f") $f"; done); }
 ENTRIES_AFTER="$MID4-rescue.conf $MID2-android-a.conf $MID6-6.12.0-1-arm64.conf gk3-android.conf "
 ENTRIES_OLD="$MID4-rescue.conf $MID2-android-a.conf $MID-android-a.conf $MID-android-b.conf $MID-recovery-a.conf $MID-rescue-b.conf $MID-rescue.conf $MID3-android-b.conf.disabled $MID6-6.12.0-1-arm64.conf gk3-android.conf gk3boot-android-a.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-tools.conf gk3prev-android-b.conf "
 
-echo "═ 迁移后新槽第一次经第一级启动 ⇒ 清理旧布局；EFI/gk3boot/ 下不碰（0.3.0 的版本目录不再回收）"
-mfresh; OS0=$(efhex LoaderEntryOneShot); G0=$(gsnap)
+echo "═ 迁移后新槽第一次经第一级启动 ⇒ 清理旧布局，旧条目引用的版本目录随之删除"
+mfresh; OS0=$(efhex LoaderEntryOneShot); cp "$GD/gk3boot.efi" "$T/s1.want"
 boot $S1 b
 printf "$LC0" > "$T/lc.want"
 chk "loader.conf 只少了 default 行，其余字节不变" 'cmp -s "$T/lc.want" "$T/esp/loader/loader.conf"'
 chk "条目只剩 gk3-android.conf 与用户的（linux 行改过的、不是安装器写的救援、别的发行版）" '[ "$(els)" = "$ENTRIES_AFTER" ]'
 chk "/$MID/（内核副本与救援系统）与 /$MID3/ 删除；/$MID2/ 仍被条目引用，保留；/$MID6/ 不碰" '[ ! -e "$T/esp/$MID" ] && [ ! -e "$T/esp/$MID3" ] && [ -f "$T/esp/$MID2/android/slot_a/Image-custom" ] && [ -f "$T/esp/$MID6/6.12.0-1-arm64/linux" ]'
-chk "EFI/gk3boot：第一级与 0.3.0/ 都在、逐字节不变" '[ "$(gls)" = "0.3.0 gk3boot.efi " ] && [ "$(gsnap)" = "$G0" ]'
+chk "EFI/gk3boot：$V1/ 删除，第一级逐字节不变，log/ 在" '[ "$(gls)" = "gk3boot.efi log " ] && cmp -s "$T/s1.want" "$GD/gk3boot.efi" && [ -f "$GD/log/boot-0.txt" ]'
 chk "LoaderEntryDefault（gk3boot-android-a.conf）删除、LoaderEntryOneShot 不动" '[ "$(efhex LoaderEntryDefault)" = absent ] && [ "$(efhex LoaderEntryOneShot)" = "$OS0" ]'
 chk "读写挂一次、error 空、日志记下保留了 linux 行改过的条目" '[ "$(mounts)" = "ro=1 rw=1" ] && [ -z "$(p error)" ] && grep -q "keeping $MID2-android-a.conf" "$T/log"'
 
@@ -268,9 +275,9 @@ mfresh; printf "$LC0" > "$T/lc.want"
 export GK3T_STOP_AFTER_RENAME=/loader/loader.conf; boot $S1 b; unset GK3T_STOP_AFTER_RENAME
 chk "进程在 rename 之后退出（99）" '[ "$RC" = 99 ]'
 chk "loader.conf 已没有 default 行" 'cmp -s "$T/lc.want" "$T/esp/loader/loader.conf"'
-chk "旧条目、直连条目、ESP 副本都还在" '[ "$(els)" = "$ENTRIES_OLD" ] && [ -f "$T/esp/$MID/android/slot_a/Image" ]'
+chk "旧条目、直连条目、ESP 副本、版本目录都还在" '[ "$(els)" = "$ENTRIES_OLD" ] && [ -f "$T/esp/$MID/android/slot_a/Image" ] && [ -d "$GD/$V1" ]'
 boot $S1 b
-chk "下一次开机：清理做完、EFI/gk3boot 不碰" '[ "$(els)" = "$ENTRIES_AFTER" ] && [ ! -e "$T/esp/$MID" ] && [ "$(gls)" = "0.3.0 gk3boot.efi " ] && [ "$(efhex LoaderEntryDefault)" = absent ]'
+chk "下一次开机：清理做完" '[ "$(els)" = "$ENTRIES_AFTER" ] && [ ! -e "$T/esp/$MID" ] && [ "$(gls)" = "gk3boot.efi log " ] && [ "$(efhex LoaderEntryDefault)" = absent ]'
 
 echo "═ gk3-android.conf 不在 ⇒ 不清理、error 记 entry-missing；记录照常清 streak"
 mfresh; rm "$TE/gk3-android.conf"; printf "${LC0}default *-android-b.conf\n" > "$T/lc.old"; rec 2
@@ -308,8 +315,8 @@ chk "逐字节符合" 'cmp -s "$T/lc.want4" "$T/esp/loader/loader.conf"'
 boot $S1 a
 chk "再开一次：没有我们的 default 行 ⇒ 不写" '[ "$(mounts)" = "ro=1 rw=0" ]'
 
-echo "═ 不经第一级（经直连条目或 0.3.0 的旧条目进来）⇒ 不清理、不挂 ESP"
-mfresh; S0=$(snap); E0=$(efsnap); boot "" b ro.boot.bootloader=gk3boot-0.3.0
+echo "═ 不经第一级（经直连条目或 v1.0.0 的旧条目进来）⇒ 不清理、不挂 ESP"
+mfresh; S0=$(snap); E0=$(efsnap); boot "" b ro.boot.bootloader=gk3boot-$V1
 chk "ESP 与启动管理器变量都没变、没有挂 ESP" '[ "$(snap)" = "$S0" ] && [ "$(efsnap)" = "$E0" ] && [ "$(mounts)" = "ro=0 rw=0" ]'
 
 echo "═ 迁移清理与 GK3 记录无关：misc 没有有效记录（全零）或读不了，经第一级照常清理"
@@ -342,7 +349,7 @@ grep -q '^linux      \\' "$TE/$MID-android-a.conf" || bad "直连条目 a 没写
 boot $S1 b
 chk "反斜杠写法的直连条目保留、b 的直连条目删除，日志记下保留的原因" '[ -f "$TE/$MID-android-a.conf" ] && [ ! -e "$TE/$MID-android-b.conf" ] && grep -q "keeping $MID-android-a.conf" "$T/log"'
 chk "/$MID/android/ 保留（slot_a 的内核在），没人用的 /$MID/rescue/ 照样删除" '[ -f "$T/esp/$MID/android/slot_a/Image" ] && [ ! -e "$T/esp/$MID/rescue" ] && grep -q "keeping /$MID/android/: an entry still uses it" "$T/log"'
-chk "其余清理照做、EFI/gk3boot 不碰、error 空" '[ "$(gls)" = "0.3.0 gk3boot.efi " ] && [ ! -e "$TE/gk3boot-android-a.conf" ] && [ -z "$(p error)" ]'
+chk "其余清理照做、error 空" '[ "$(gls)" = "gk3boot.efi log " ] && [ ! -e "$TE/gk3boot-android-a.conf" ] && [ -z "$(p error)" ]'
 
 echo "═ 用户自己的条目用相对路径与 /./ 引用 /$MID/rescue/ ⇒ rescue/ 保留，没人用的 /$MID/android/ 照样删除"
 mfresh
