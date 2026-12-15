@@ -635,8 +635,9 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bin/gaokun3-ota-postinstall.sh:$(TARGET_COPY_OUT_VENDOR)/bin/gaokun3-ota-postinstall.sh
 
 # 统一EFI启动入口（gk3boot仓库，检出于bootable/gk3boot）：第一级gk3boot-stage1.efi与第二级gk3boot.efi（嵌有执行端）。
-# 第二级经BoardConfig.mk的BOARD_MKBOOTIMG_ARGS放进boot镜像的second段，随ROM走A/B；第一级随vendor下发
-# （/vendor/boot/gk3boot/），由OTA postinstall在ESP上的第一级缺失或不是第一级ABI 2时写入EFI/gk3boot/gk3boot.efi。
+# 第二级复制为$(PRODUCT_OUT)/2ndbootloader，由构建系统放进boot镜像的second段（BoardConfig.mk的TARGET_BOOTLOADER_IS_2ND），
+# 随ROM走A/B；第一级随vendor下发（/vendor/boot/gk3boot/），由OTA postinstall在ESP上的第一级缺失或不是第一级ABI 2时
+# 写入EFI/gk3boot/gk3boot.efi，同时是构建系统要的bootloader镜像（BoardConfig.mk的BOARD_PREBUILT_BOOTLOADER）。
 # 二进制不入版本库，由准备脚本（vendor/gaokun3-patches/scripts/fetch-gk3boot.py）按prebuilt-gk3boot/gk3boot.lock从
 # gk3boot的release下载（见prebuilt-gk3boot/README.md）。boot镜像离不开第二级：缺了就停止构建。
 GAOKUN3_GK3BOOT_EFI := $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.efi
@@ -664,6 +665,7 @@ ifneq ($(shell LC_ALL=C grep -qaE 'gk3boot-stage1 [A-Za-z0-9._+-]+ s1abi=2' $(GA
 $(error $(GAOKUN3_GK3BOOT_S1) is not a gk3boot first stage of ABI 2: run vendor/gaokun3-patches/scripts/prepare-tree.sh)
 endif
 PRODUCT_COPY_FILES += \
+    $(GAOKUN3_GK3BOOT_EFI):2ndbootloader \
     $(GAOKUN3_GK3BOOT_S1):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/gk3boot-stage1.efi
 
 # 硬件视频编解码（external/v4l2_codec2 + 内核qcom-iris驱动，详见docs/dev/audio-video.md）：

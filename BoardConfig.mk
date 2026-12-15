@@ -18,8 +18,17 @@ TARGET_BOARD_PLATFORM     := sc8280xp
 TARGET_BOOTLOADER_BOARD_NAME := gaokun3
 
 # 引导与recovery
-# 本机采用UEFI + systemd-boot + gk3boot.efi，无Android bootloader及独立recovery分区。
-TARGET_NO_BOOTLOADER := true
+# 本机没有Android bootloader（ABL）与独立的recovery分区：UEFI固件 → 外层启动管理器（Visor或systemd-boot）→ gk3boot。
+# gk3boot分两级（gk3boot仓库README.md）：ESP上的第一级gk3boot-stage1.efi选槽，再从这一槽boot镜像的second段加载
+# 第二级gk3boot.efi（嵌有执行端），第二级因此随ROM走A/B。
+# - 第二级：TARGET_BOOTLOADER_IS_2ND让构建系统把$(PRODUCT_OUT)/2ndbootloader（device.mk复制gk3boot.efi而来）用
+#   mkbootimg --second打进boot镜像（boot.img按recovery的规则构建时同样），并放进target-files的BOOT/second、
+#   RECOVERY/second：boot.img依赖它，换了gk3boot.efi会重新生成；releasetools从target-files重新打包时也带上它。
+# - TARGET_BOOTLOADER_IS_2ND只在TARGET_NO_BOOTLOADER不为true时生效，target-files随之要一份bootloader镜像：给它第一级。
+#   它只进target-files的IMAGES/bootloader与构建产物目录：不在A/B OTA的分区里，img_from_target_files也只在
+#   bootloader_in_update_package=true时才打包它，不会被写进任何分区。ESP上的第一级由安装器与OTA postinstall写入。
+TARGET_BOOTLOADER_IS_2ND := true
+BOARD_PREBUILT_BOOTLOADER := device/huawei/gaokun3/prebuilt-gk3boot/gk3boot-stage1.efi
 # recovery放在boot镜像里：boot.img按recovery的规则构建（build/make/core/board_config.mk在此时关闭
 # BUILDING_BOOT_IMAGE、打开BUILDING_RECOVERY_IMAGE，产物仍名为boot.img），ramdisk的根目录是recovery，
 # 正常启动用的文件在first_stage_ramdisk/。first stage init见到androidboot.force_normal_boot=1才切进该目录
@@ -50,12 +59,6 @@ TARGET_PREBUILT_KERNEL := device/huawei/gaokun3/prebuilt-boot/vmlinuz.efi
 # 采用boot header v2将kernel、ramdisk与DTB打包在同一分区（v3及以上会拆分至vendor_boot）。
 BOARD_BOOT_HEADER_VERSION := 2
 BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
-# gk3boot的第二级gk3boot.efi（嵌有执行端）放进boot镜像的second段，随ROM走A/B（gk3boot仓库README.md）：ESP上的第一级
-# 只从这一段加载第二级，没有它的boot镜像第一级拒绝启动。boot.img按recovery的规则构建，BOARD_RECOVERY_MKBOOTIMG_ARGS
-# 缺省同BOARD_MKBOOTIMG_ARGS；参数也随META/misc_info.txt的mkbootimg_args进target-files。不用TARGET_BOOTLOADER_IS_2ND：
-# 它要求TARGET_NO_BOOTLOADER为false，target-files随之要一份bootloader镜像。构建系统不知道这个依赖：只换了gk3boot.efi的
-# 增量构建要先删掉$(PRODUCT_OUT)/boot.img。文件由准备脚本按prebuilt-gk3boot/gk3boot.lock下载，核对见device.mk。
-BOARD_MKBOOTIMG_ARGS += --second device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.efi
 # 注意变量名为BOARD_INCLUDE_DTB_IN_BOOTIMG（非BOOT_IMG），误拼会在lunch阶段报错。
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 BOARD_PREBUILT_DTBIMAGE_DIR := device/huawei/gaokun3/prebuilt-boot/dtb
