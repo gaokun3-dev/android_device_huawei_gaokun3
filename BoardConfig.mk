@@ -22,8 +22,8 @@ TARGET_BOOTLOADER_BOARD_NAME := gaokun3
 # gk3boot分两级（gk3boot仓库README.md）：ESP上的第一级gk3boot-stage1.efi选槽，再从这一槽boot镜像的second段加载
 # 第二级gk3boot.efi（嵌有执行端），第二级因此随ROM走A/B。
 # - 第二级：TARGET_BOOTLOADER_IS_2ND让构建系统把$(PRODUCT_OUT)/2ndbootloader（device.mk复制gk3boot.efi而来）用
-#   mkbootimg --second打进boot镜像（boot.img按recovery的规则构建时同样），并放进target-files的BOOT/second、
-#   RECOVERY/second：boot.img依赖它，换了gk3boot.efi会重新生成；releasetools从target-files重新打包时也带上它。
+#   mkbootimg --second打进boot镜像（boot.img按recovery的规则构建时同样），并放进target-files的BOOT/second（recovery
+#   放在boot里时只有这一份）：boot.img依赖它，换了gk3boot.efi会重新生成；releasetools从target-files重新打包时也带上它。
 # - TARGET_BOOTLOADER_IS_2ND只在TARGET_NO_BOOTLOADER不为true时生效，target-files随之要一份bootloader镜像：给它第一级。
 #   它只进target-files的IMAGES/bootloader与构建产物目录：不在A/B OTA的分区里，img_from_target_files也只在
 #   bootloader_in_update_package=true时才打包它，不会被写进任何分区。ESP上的第一级由安装器与OTA postinstall写入。
