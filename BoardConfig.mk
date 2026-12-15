@@ -24,11 +24,10 @@ TARGET_BOOTLOADER_BOARD_NAME := gaokun3
 # - 第二级：TARGET_BOOTLOADER_IS_2ND让构建系统把$(PRODUCT_OUT)/2ndbootloader（device.mk复制gk3boot.efi而来）用
 #   mkbootimg --second打进boot镜像（boot.img按recovery的规则构建时同样），并放进target-files的BOOT/second（recovery
 #   放在boot里时只有这一份）：boot.img依赖它，换了gk3boot.efi会重新生成；releasetools从target-files重新打包时也带上它。
-# - TARGET_BOOTLOADER_IS_2ND只在TARGET_NO_BOOTLOADER不为true时生效，target-files随之要一份bootloader镜像：给它第一级。
-#   它只进target-files的IMAGES/bootloader与构建产物目录：不在A/B OTA的分区里，img_from_target_files也只在
-#   bootloader_in_update_package=true时才打包它，不会被写进任何分区。ESP上的第一级由安装器与OTA postinstall写入。
+# - TARGET_BOOTLOADER_IS_2ND只在TARGET_NO_BOOTLOADER不为true时生效，所以这里不设TARGET_NO_BOOTLOADER。构建系统并不
+#   因此要求bootloader镜像（用到它的规则都以BOARD_PREBUILT_BOOTLOADER为前提），这里也不设。ESP上的第一级由安装器与
+#   OTA postinstall写入。
 TARGET_BOOTLOADER_IS_2ND := true
-BOARD_PREBUILT_BOOTLOADER := device/huawei/gaokun3/prebuilt-gk3boot/gk3boot-stage1.efi
 # recovery放在boot镜像里：boot.img按recovery的规则构建（build/make/core/board_config.mk在此时关闭
 # BUILDING_BOOT_IMAGE、打开BUILDING_RECOVERY_IMAGE，产物仍名为boot.img），ramdisk的根目录是recovery，
 # 正常启动用的文件在first_stage_ramdisk/。first stage init见到androidboot.force_normal_boot=1才切进该目录

@@ -14,7 +14,8 @@ commit              该版本构建所用的提交，来自release，用于核�
 
 - **打包方式**：
   - 第二级：[`BoardConfig.mk`](../BoardConfig.mk)设`TARGET_BOOTLOADER_IS_2ND := true`，[`device.mk`](../device.mk)把`gk3boot.efi`复制为`$(PRODUCT_OUT)/2ndbootloader`，构建系统用`mkbootimg --second`把它放进boot镜像的second段（boot镜像按recovery的规则构建时同样），target-files里另有`BOOT/second`（recovery放在boot里时只有这一份）。
-  - 第一级：安装至`/vendor/boot/gk3boot/gk3boot-stage1.efi`，供OTA的postinstall写到ESP；它同时是构建系统要的bootloader镜像（`BOARD_PREBUILT_BOOTLOADER`，`TARGET_BOOTLOADER_IS_2ND`只在`TARGET_NO_BOOTLOADER`不为true时生效）。它只进target-files的`IMAGES/bootloader`，不会被写进任何分区。
+  - 第一级：安装至`/vendor/boot/gk3boot/gk3boot-stage1.efi`，供OTA的postinstall写到ESP。
+  - `TARGET_BOOTLOADER_IS_2ND`只在`TARGET_NO_BOOTLOADER`不为true时生效，所以不设`TARGET_NO_BOOTLOADER`；构建系统并不因此要求bootloader镜像，`BOARD_PREBUILT_BOOTLOADER`也不设。
   - boot镜像离不开第二级：`gk3boot.efi`、`gk3boot-stage1.efi`、`version`缺一个就停止构建；`version`与`gk3boot.lock`不一致、`gk3boot.efi`没有第二级的标记`gk3boot-second s1abi=2 `或`androidboot.force_normal_boot`、`gk3boot-stage1.efi`没有第一级的标记`gk3boot-stage1 <版本> s1abi=2`时同样停止构建。
   - 构建系统只管boot镜像对`2ndbootloader`的依赖：换了`gk3boot.efi`，boot镜像会重新生成。
 - **版本串约束（`version`）**：
