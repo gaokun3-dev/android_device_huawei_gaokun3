@@ -23,7 +23,8 @@
 #   为空）时不挂 ESP。
 # - executor 属性（ro.boot.gk3boot.dispatch=1 且 ro.boot.gk3boot.executor=1 时为 1，与 ESP 上的文件无关）、version、stage1。
 # - 从旧布局迁移之后的清理：只看是否经第一级启动、gk3-android.conf 能否经第一级启动，与 GK3 记录无关（记录无效、misc
-#   读不了照样清理）。loader.conf 只删我们的 default 行且其余字节不变、先于删条目；旧条目、直连条目（linux 行改过的保留）、
+#   读不了照样清理）。loader.conf 里我们的 default 行先改成 default gk3-android.conf、删完条目与副本再删去，其余字节始终
+#   不变（中途断电的两个位置都测）；旧条目、直连条目（linux 行改过的保留）、
 #   救援与 recovery 条目、ESP 副本（仍被条目引用的保留）、空的 <mid>/、EFI/gk3boot/ 下的版本目录（仍被条目引用的保留；
 #   第一级、log/、probe/ 与名字不合版本串的不碰）、旧布局的 LoaderEntryDefault。gk3-android.conf 缺失或不能经第一级启动时不清理（判定用例在 android-entry-cases.sh，与 postinstall 的测试共用），
 #   不经第一级时不清理；断电或进程被杀之后下次接着做。
@@ -234,7 +235,9 @@ mfresh() {   # 从 v1.0.0 的旧布局迁移：postinstall 已运行（写好第
     fresh; rec 0
     mkdir -p "$GD/$V1" "$GD/log"; printf 'MZ gk3boot %s' $V1 > "$GD/$V1/gk3boot.efi"; echo l > "$GD/log/boot-0.txt"
     printf "${LC0}default *-android-b.conf\n" > "$T/esp/loader/loader.conf"
-    old_entry a > "$TE/gk3boot-android-a.conf"; old_entry b > "$TE/gk3boot-android-b.conf"
+    # 目标槽 b 的旧入口条目已由 postinstall 改指第一级；当前槽 a 的保持 v1.0.0 的原样（version 行、efi 指向版本目录）
+    printf 'title      Android\nversion    gk3boot-%s\nsort-key   0gk3\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.observe=0 gk3.hint=a gk3.dispatch=1\n' $V1 $V1 > "$TE/gk3boot-android-a.conf"
+    old_entry b > "$TE/gk3boot-android-b.conf"
     printf 'efi /EFI/gk3boot/%s/gk3boot.efi\n' $V1 > "$TE/gk3boot-android-a.conf.staged"
     printf 'title      Android (previous loader)\nsort-key   0gk3prev\nefi        /EFI/gk3boot/%s/gk3boot.efi\n' $V1 > "$TE/gk3prev-android-b.conf"
     printf 'title      Android fastboot / boot menu\nsort-key   0gk3tools\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.action=fastboot\n' $V1 > "$TE/gk3boot-tools.conf"
@@ -270,14 +273,27 @@ echo "═ 清理之后再开一次 ⇒ 只读挂一次、零写入"
 S0=$(snap); boot $S1 b
 chk "只读挂一次、ESP 没变" '[ "$(mounts)" = "ro=1 rw=0" ] && [ "$(snap)" = "$S0" ]'
 
-echo "═ 删掉 loader.conf 的 default 行之后、删除条目之前断电（loader.conf 改写完即退出）⇒ default 行已没有、条目都还在；下次开机接着清理"
-mfresh; printf "$LC0" > "$T/lc.want"
+echo "═ loader.conf 的 default 行改成 gk3-android.conf 之后、删除条目之前断电（loader.conf 改写完即退出）⇒ 条目都还在；下次开机接着清理"
+mfresh; printf "$LC0" > "$T/lc.want"; printf "${LC0}default gk3-android.conf\n" > "$T/lc.mid"
 export GK3T_STOP_AFTER_RENAME=/loader/loader.conf; boot $S1 b; unset GK3T_STOP_AFTER_RENAME
 chk "进程在 rename 之后退出（99）" '[ "$RC" = 99 ]'
-chk "loader.conf 已没有 default 行" 'cmp -s "$T/lc.want" "$T/esp/loader/loader.conf"'
+chk "loader.conf 只把我们的 default 行换成了 default gk3-android.conf，其余字节不变" 'cmp -s "$T/lc.mid" "$T/esp/loader/loader.conf"'
 chk "旧条目、直连条目、ESP 副本、版本目录都还在" '[ "$(els)" = "$ENTRIES_OLD" ] && [ -f "$T/esp/$MID/android/slot_a/Image" ] && [ -d "$GD/$V1" ]'
 boot $S1 b
-chk "下一次开机：清理做完" '[ "$(els)" = "$ENTRIES_AFTER" ] && [ ! -e "$T/esp/$MID" ] && [ "$(gls)" = "gk3boot.efi log " ] && [ "$(efhex LoaderEntryDefault)" = absent ]'
+chk "下一次开机：清理做完、default 行删去" '[ "$(els)" = "$ENTRIES_AFTER" ] && [ ! -e "$T/esp/$MID" ] && [ "$(gls)" = "gk3boot.efi log " ] && [ "$(efhex LoaderEntryDefault)" = absent ] && cmp -s "$T/lc.want" "$T/esp/loader/loader.conf"'
+
+echo "═ 直连条目都已删掉、当前槽的 v1.0.0 旧入口条目还没删时断电 ⇒ default 仍是 gk3-android.conf（不落到排在前面的旧入口条目）；下次开机接着清理"
+mfresh; printf "$LC0" > "$T/lc.want"; printf "${LC0}default gk3-android.conf\n" > "$T/lc.mid"
+export GK3T_STOP_AFTER_UNLINK=$MID3-android-b.conf.disabled; boot $S1 b; unset GK3T_STOP_AFTER_UNLINK
+chk "进程在删掉最后一个直连条目之后退出（98）" '[ "$RC" = 98 ] && [ ! -e "$TE/$MID3-android-b.conf.disabled" ]'
+chk "default 是 gk3-android.conf、它在；a 的 v1.0.0 旧入口条目还在" 'cmp -s "$T/lc.mid" "$T/esp/loader/loader.conf" && [ -f "$TE/gk3-android.conf" ] && grep -q "^version    gk3boot-$V1" "$TE/gk3boot-android-a.conf"'
+boot $S1 b
+chk "下一次开机：清理做完、default 行删去" '[ "$(els)" = "$ENTRIES_AFTER" ] && [ "$(gls)" = "gk3boot.efi log " ] && cmp -s "$T/lc.want" "$T/esp/loader/loader.conf"'
+
+echo "═ loader.conf 里只剩 default gk3-android.conf（上一次清理在最后一步之前中断）⇒ 删去它，其余字节不变"
+fresh; rec 0; printf "${LC0}default gk3-android.conf\r\n" > "$T/esp/loader/loader.conf"; printf "$LC0" > "$T/lc.want"
+boot $S1 a
+chk "default 行删去、读写挂一次、error 空" 'cmp -s "$T/lc.want" "$T/esp/loader/loader.conf" && [ "$(mounts)" = "ro=1 rw=1" ] && [ -z "$(p error)" ]'
 
 echo "═ gk3-android.conf 不在 ⇒ 不清理、error 记 entry-missing；记录照常清 streak"
 mfresh; rm "$TE/gk3-android.conf"; printf "${LC0}default *-android-b.conf\n" > "$T/lc.old"; rec 2

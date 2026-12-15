@@ -518,33 +518,56 @@ bool Referenced(const std::set<std::string>& doomed, const std::string& esp_dir)
     return false;
 }
 
-// 迁移清理最先做的一步：删去loader.conf里我们写的default行（去掉首尾空白后等于"default *-android-<x>.conf"），
-// 其余字节（含换行风格）不变。先删default行再删旧条目：中途断电时默认项是排在最前的0gk3条目，仍经第一级。
-bool StripDefaultLine(Pass* p) {
+// loader.conf里我们写的default行：去掉首尾空白后等于"default *-android-<x>.conf"（旧布局），或是迁移清理途中改成的
+// "default gk3-android.conf"。迁移清理分两步改它，其余字节（含换行风格）始终不变：
+//   - 删条目之前（retarget）：把"default *-android-<x>.conf"换成"default gk3-android.conf"。不能先删掉它再删条目：
+//     没有default时systemd-boot取排序最前的条目，同一sort-key里带version行的排在前面，当前槽留着的旧入口条目
+//     （0gk3、version行、efi指向旧的gk3boot）就排在gk3-android.conf之前，断电后经它启动，迁移清理不再继续；
+//   - 条目与副本都删完之后（!retarget）：删去这两种行。
+// 读不了loader.conf就不往下做（返回false）。
+bool EditDefaultLine(Pass* p, bool retarget) {
     const std::string path = std::string(kEspRoot) + "/loader/loader.conf";
     std::string have;
     if (!android::base::ReadFileToString(path, &have)) {
         if (errno == ENOENT) return true;  // 没有loader.conf（全新安装的Visor盘）
         PLOG(ERROR) << "gk3boot: read loader/loader.conf";
-        return false;  // 读不了就不往下删条目：default行还在时先删条目，断电后default会命中直连条目
+        return false;
     }
     std::string out;
-    bool dropped = false;
+    bool edited = false;
     for (size_t pos = 0; pos < have.size();) {
         size_t nl = have.find('\n', pos);
         size_t end = nl == std::string::npos ? have.size() : nl + 1;
         const std::string line = have.substr(pos, end - pos);
         const std::string t = android::base::Trim(line);
-        if (t == "default *-android-a.conf" || t == "default *-android-b.conf") {
-            dropped = true;
+        const bool old = t == "default *-android-a.conf" || t == "default *-android-b.conf";
+        if (retarget && old) {
+            // 只换中间的文字，行首行尾的空白与换行原样
+            const size_t at = line.find(t);
+            out += line.substr(0, at) + "default " + kAndroidEntry + line.substr(at + t.size());
+            edited = true;
+            if (!p->dry) LOG(INFO) << "gk3boot: loader/loader.conf: '" << t << "' -> 'default " << kAndroidEntry << "'";
+        } else if (!retarget && (old || t == std::string("default ") + kAndroidEntry)) {
+            edited = true;
             if (!p->dry) LOG(INFO) << "gk3boot: removing '" << t << "' from loader/loader.conf";
         } else {
             out += line;
         }
         pos = end;
     }
-    if (!dropped) return true;
+    if (!edited) return true;
     return WriteFileAtomic(p, path, out);
+}
+
+// 让此前对ESP的改动（改名、删除）都写到盘上，之后的一步才能依赖它们（vfat不保证目录项的顺序）。
+bool SyncEsp(Pass* p) {
+    if (p->dry) return true;
+    android::base::unique_fd fd(TEMP_FAILURE_RETRY(open(kEspRoot, O_RDONLY | O_DIRECTORY | O_CLOEXEC)));
+    if (fd < 0 || syncfs(fd.get()) != 0) {
+        PLOG(ERROR) << "gk3boot: syncfs on the ESP";
+        return false;
+    }
+    return true;
 }
 
 // EFI/gk3boot/下旧布局的版本目录：名字合版本串的规则（gk3_s2_ver_ok），不是保留名gk3boot.efi、log、probe（不分大小写），
@@ -557,15 +580,16 @@ bool OldVersionDir(const std::string& d) {
 }
 
 // 迁移清理（只在经第一级启动、且gk3-android.conf能经第一级启动时，见AndroidEntryUsable）。按顺序：
-//   1. loader.conf里我们的default行；
+//   1. loader.conf里我们的default行改成"default gk3-android.conf"（EditDefaultLine），写到盘上；
 //   2. 旧的入口、暂存、上一版与执行端条目；
 //   3. 直连条目（linux行恰为/<mid>/android/slot_<x>/Image；改过的保留）与改名为.disabled的直连条目；
 //   4. 救援与recovery条目（linux行在/<mid>/android/下）；
 //   5. ESP上的内核副本与救援系统/<mid>/android/、/<mid>/rescue/（仍被留下的条目引用的保留），/<mid>/空了再删；
-//   6. 旧布局的版本目录EFI/gk3boot/<版本>/（入口与执行端；仍被留下的条目引用的保留）。
-// 每一步之后gk3-android.conf都在，断电不影响启动。*doomed返回第2–4步要删的条目。
+//   6. 旧布局的版本目录EFI/gk3boot/<版本>/（入口与执行端；仍被留下的条目引用的保留）；
+//   7. 以上都写到盘上之后，删去loader.conf里的这一行。
+// 每一步之后外层的默认项都是gk3-android.conf，断电不影响经第一级启动。*doomed返回第2–4步要删的条目。
 bool MigrationCleanup(Pass* p, std::set<std::string>* doomed) {
-    if (!StripDefaultLine(p)) return false;
+    if (!EditDefaultLine(p, true) || !SyncEsp(p)) return false;
     *doomed = OldEntries(!p->dry);
     for (const auto& n : *doomed)
         if (!RemoveFile(p, EntriesDir() + "/" + n)) return false;
@@ -595,7 +619,7 @@ bool MigrationCleanup(Pass* p, std::set<std::string>* doomed) {
         }
         if (!RemoveDir(p, gk3 + "/" + d)) return false;
     }
-    return true;
+    return SyncEsp(p) && EditDefaultLine(p, false);
 }
 
 struct EspResult {
