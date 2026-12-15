@@ -1,8 +1,7 @@
 #!/bin/bash
 # 造一个假 ESP + 假 vendor，把 gaokun3-ota-postinstall.sh 换掉路径后用指定的 shell（mksh / dash / ksh）跑。
 #   harness.sh <shell> <场景目录> [目标槽 0|1]
-# 场景目录里：esp/（初始 ESP 内容）、vendor/（boot/gk3boot/…，可无）、urandom（/dev/urandom 读出的字节，可无；
-# 内容为 none 时 /dev/urandom 不存在，脚本改用时间与 $RANDOM 生成登记文件的 id）。
+# 场景目录里：esp/（初始 ESP 内容）、vendor/（boot/gk3boot/…，可无）。
 # 环境变量：GK3_PI_CMDLINE / GK3_PI_FIRST_STAGE（解包器的输出）、FREE_KB（df 报的剩余空间）、
 #           GK3_PI_FAIL_CP=<后缀>（目标以它结尾的 cp 失败）、GK3_PI_FAIL_MV=<后缀>（目标以它结尾的 mv 失败）。
 # sync 与 mv 的调用顺序记在 $GK3_PI_WORK/run/ops.log（格式见 sync 桩）。
@@ -15,10 +14,7 @@ cp -R "$SC/esp" "$R/esp"
 mkdir -p "$R/boot"; [ -d "$SC/vendor/boot" ] && cp -R "$SC/vendor/boot/." "$R/boot/"
 # 假块设备：存在即可
 touch "$R/dev/esp" "$R/dev/boot_a" "$R/dev/boot_b"
-if [ ! -f "$SC/urandom" ]; then printf '\001\043\105\147\211\253\315\357' > "$R/dev/urandom"
-elif [ "$(cat "$SC/urandom")" != none ]; then cp "$SC/urandom" "$R/dev/urandom"; fi
 sed -e "s#/dev/block/by-name/#$R/dev/#g" \
-    -e "s#/dev/urandom#$R/dev/urandom#g" \
     -e "s#/mnt/gaokun3_ota_esp#$R/esp#g" \
     -e "s#/mnt/gaokun3_esp_probe#$R/mnt/probe#g" \
     "$DT/bin/gaokun3-ota-postinstall.sh" > "$R/bin/gaokun3-ota-postinstall.sh"
