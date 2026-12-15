@@ -1,15 +1,16 @@
 #!/system/bin/sh
-# A/B OTA postinstall脚本：把这个ROM带的gk3boot写进ESP；尚未迁移的旧布局上另把目标槽的内核同步到ESP，并迁移到两级加载。
+# A/B OTA postinstall脚本：ESP上的gk3boot第一级不是这个ROM要的版本时换成vendor里的那一份；尚未迁移的旧布局上另把
+# 目标槽的内核同步到ESP，并迁移到两级加载。
 #
-# ESP上的gk3boot（两级加载）：EFI/gk3boot/gk3boot.efi是第一级（固定路径），EFI/gk3boot/<版本>/是版本目录（第二级gk3boot.efi
-# 与执行端fastboot.img），EFI/gk3boot/current是指针文件（已知可用的版本），EFI/gk3boot/trial是登记文件。
-# 本脚本运行在旧槽的SELinux策略下，不能写misc：新版本只写进版本目录并登记，由第一级在下次开机时采纳进GK3记录、试启动，
-# 新系统开机完成后由boot_control HAL提交为当前版本并回收旧版本目录（boot_control/Gk3Boot.cpp）。
+# gk3boot分两级（gk3boot仓库README.md）：ESP上固定路径的第一级EFI/gk3boot/gk3boot.efi选槽，再从这一槽boot镜像的
+# second段加载第二级。第二级随boot镜像由update_engine写进目标槽，本脚本不管它。这个ROM的boot镜像里的第二级要求
+# 第一级ABI 2：ESP上的第一级没有标记"gk3boot-stage1 <版本> s1abi=2"时（没有第一级，或是第二级放在ESP版本目录里
+# 时期的旧第一级），写入vendor里的那一份。第一级只有这一份、不走A/B：只在缺失或ABI较旧时写，之后的OTA不再改写它。
 #
 # 两种布局：
-#   新布局（安装器装的；外层启动管理器的条目loader/entries/gk3-android.conf指向第一级）：只写版本目录与登记文件。
+#   新布局（安装器装的；外层启动管理器的条目loader/entries/gk3-android.conf指向第一级）：只在需要时换第一级。
 #   旧布局（ESP上有<machine-id>-android-<x>.conf直连条目与内核副本）：照旧同步目标槽的内核副本、直连条目与救援条目，
-#     再迁移：写指针文件、版本目录与登记文件、第一级与gk3-android.conf，最后把两槽的旧入口条目改为指向第一级。
+#     再迁移：写第一级与gk3-android.conf，最后把两槽的旧入口条目改为指向第一级。
 #     迁移之后的清理（loader.conf里我们的default行、旧条目、ESP副本）由新系统开机完成时的HAL做。
 #
 # 参数由update_engine传入（system/update_engine/payload_consumer/postinstall_runner_action.cc）：
@@ -24,7 +25,7 @@ case "$TARGET_SLOT" in
     *) echo "postinstall: invalid target slot argument '$TARGET_SLOT'"; exit 1 ;;
 esac
 
-# 脚本随新vendor分区挂载于/postinstall，同目录下的解包工具与新boot镜像格式一致；gk3boot在vendor的boot/gk3boot/。
+# 脚本随新vendor分区挂载于/postinstall，同目录下的解包工具与新boot镜像格式一致；第一级在vendor的boot/gk3boot/。
 HERE="$(dirname "$0")"
 EXTRACT="$HERE/gaokun3-bootimg-extract"
 GK3_SRC="$HERE/../boot/gk3boot"
@@ -91,15 +92,6 @@ is_direct_entry() {
     [ "$(entry_value "$ENTDIR/$1" linux)" = "/$_id/android/slot_$2/Image" ]
 }
 
-# 版本串（= 版本目录名）的规则，与libgk3core的gk3_s2_ver_ok相同：1–63个[A-Za-z0-9._+-]，不是.、..，
-# 也不是（不分大小写）EFI/gk3boot/下的保留名gk3boot.efi、current、trial、log、probe，不以.new结尾。
-ver_ok() {
-    case "$1" in ''|*[!A-Za-z0-9._+-]*) return 1 ;; esac
-    [ "${#1}" -le 63 ] || return 1
-    case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in .|..|gk3boot.efi|current|trial|log|probe|*.new) return 1 ;; esac
-    return 0
-}
-
 # 判定布局：有直连条目即旧布局（第一级与gk3-android.conf已存在也算，例如新槽回落到旧ROM后旧HAL把旧条目改了回去）；
 # 没有直连条目而第一级存在即新布局。
 NDIRECT=0
@@ -117,34 +109,16 @@ else
 fi
 log "ESP layout: $LAYOUT"
 
-# 这个ROM带的gk3boot。vendor里没有boot/gk3boot/时：旧布局中止（迁移需要第一级），新布局跳过，继续用ESP上的当前版本。
-GV=""
-if [ -f "$GK3_SRC/gk3boot.efi" ] && [ -f "$GK3_SRC/version" ]; then
-    GV=$(head -n 1 "$GK3_SRC/version" | tr -d '\r')
-    ver_ok "$GV" || fail "the gk3boot version string '$GV' in vendor is not usable"
-elif [ "$LAYOUT" = old ]; then
-    fail "the new vendor has no boot/gk3boot/; cannot migrate to the two-stage gk3boot"
-else
-    log "the new vendor has no boot/gk3boot/; keeping gk3boot on the ESP as it is"
-fi
-# 旧布局上还没有第一级时，迁移要用vendor里的那一份：先确认它可用，不在同步内核之后才发现。
+# 第一级是不是本ROM要的（第一级ABI 2）：二进制里有ASCII标记"gk3boot-stage1 <版本> s1abi=2"。第一级里另有第二级的标记
+# "gk3boot-second s1abi=2 "（它认第二级用），所以要连同"gk3boot-stage1 "一起认。
+s1_abi2() { [ -f "$1" ] && [ "$(head -c 2 "$1")" = MZ ] && LC_ALL=C grep -aqE 'gk3boot-stage1 [A-Za-z0-9._+-]+ s1abi=2' "$1"; }
 S1="$GK3_SRC/gk3boot-stage1.efi"
-if [ "$LAYOUT" = old ] && [ ! -f "$GD/gk3boot.efi" ]; then
-    [ -f "$S1" ] || fail "the new vendor has no gk3boot first stage boot/gk3boot/gk3boot-stage1.efi"
-    [ "$(head -c 2 "$S1")" = MZ ] && grep -qF 'gk3boot-stage1 ' "$S1" ||
-        fail "boot/gk3boot/gk3boot-stage1.efi is not the gk3boot first stage (not a PE, or no gk3boot-stage1 marker)"
+S1_WRITE=0
+s1_abi2 "$GD/gk3boot.efi" || S1_WRITE=1
+# 要写第一级时先确认vendor里的那一份可用，不在同步内核之后才发现。
+if [ "$S1_WRITE" = 1 ]; then
+    s1_abi2 "$S1" || fail "boot/gk3boot/gk3boot-stage1.efi in the new vendor is missing or is not a gk3boot first stage of ABI 2 (no 'gk3boot-stage1 <version> s1abi=2' marker)"
 fi
-
-# 版本目录所需空间（KB）：gk3boot.efi + fastboot.img + 64 KiB，减去将被覆盖的同名文件。
-gk3_need_kb() {
-    _n=64
-    for _f in gk3boot.efi fastboot.img; do
-        [ -f "$GK3_SRC/$_f" ] || continue
-        _n=$((_n + $(stat -c%s "$GK3_SRC/$_f") / 1024 + 1))
-        [ -f "$GD/$GV/$_f" ] && _n=$((_n - $(stat -c%s "$GD/$GV/$_f") / 1024))
-    done
-    echo "$_n"
-}
 
 # 拷一个文件：<目标>.new → sync → 比对 → 改名；内容已相同时不写。
 put_file() {   # $1=源 $2=目标
@@ -213,9 +187,9 @@ old_sync() {
     log "about ${avail_kb} KB available (counting the files that get overwritten)"
     # zboot内核(约16MB)+ramdisk(含recovery，约29MB)+dtb(0.2MB)约45MB，按56MiB预留
     # （与安装器的GK3W_ESP_OTA_NEED_KIB相同，installer/backend/src/esp.h）；
-    # 再加gk3boot的版本目录与第一级（迁移时写入），条目只有几百字节，算在版本目录的64 KiB余量里。
-    need_kb=$((57344 + $(gk3_need_kb)))
-    [ -f "$GD/gk3boot.efi" ] || need_kb=$((need_kb + $(stat -c%s "$S1") / 1024 + 1))
+    # 再加要写的第一级与64 KiB余量（gk3-android.conf与改写的条目只有几百字节）。
+    need_kb=$((57344 + 64))
+    [ "$S1_WRITE" = 1 ] && need_kb=$((need_kb + $(stat -c%s "$S1") / 1024 + 1))
     [ "$avail_kb" -gt "$need_kb" ] || \
         fail "not enough space on the ESP (about $((need_kb / 1024)) MB needed); remove *.bak-* under <ESP>/$MID/android/ and retry"
 
@@ -302,102 +276,26 @@ old_sync() {
     fi
 }
 
-# ── 旧布局：指针文件 ──
-# 迁移期间GK3记录里还没有当前版本：试启动失败或第一级写misc失败时，第一级按指针文件回到旧入口条目所用的版本V0，
-# 而不是目录扫描。current不存在或所指目录没有gk3boot.efi时，写成目标槽旧入口条目（没有就取另一槽，不带计数的优先）
-# efi行/EFI/gk3boot/<V0>/…里的<V0>；V0须合版本串规则、EFI/gk3boot/<V0>/gk3boot.efi存在，boot镜像带recovery时
-# 这个文件还须认得这种结构（里面有androidboot.force_normal_boot这个参数名），否则不写。
-old_entry_version() {   # 打印V0，找不到打印空串
-    for _sl in "$SUFFIX" "$OTHER"; do
-        for _e in "$ENTDIR/gk3boot-android-$_sl.conf" "$ENTDIR/gk3boot-android-$_sl"+*.conf; do
-            [ -f "$_e" ] || continue
-            _p=$(entry_value "$_e" efi | tr '\\' '/')
-            case "$_p" in
-                /[Ee][Ff][Ii]/[Gg][Kk]3[Bb][Oo][Oo][Tt]/*/*)
-                    _v=${_p#?????????????}; _v=${_v%%/*}
-                    echo "$_v"; return 0 ;;
-            esac
-        done
-    done
-    echo ""
-}
-old_pointer() {
-    _c=$(head -n 1 "$GD/current" 2>/dev/null | tr -d '\r')
-    if ver_ok "$_c" && [ -f "$GD/$_c/gk3boot.efi" ]; then
-        log "pointer file EFI/gk3boot/current = $_c is valid; leaving it"
-        return 0
-    fi
-    V0=$(old_entry_version)
-    if [ -z "$V0" ]; then
-        log "no old entry points to a version directory; not writing the pointer file"
-        return 0
-    fi
-    if ! ver_ok "$V0" || [ ! -f "$GD/$V0/gk3boot.efi" ]; then
-        log "EFI/gk3boot/$V0/gk3boot.efi named by the old entry is missing or not a usable version; not writing the pointer file"
-        return 0
-    fi
-    if [ "$FNB" = 1 ] && ! grep -qF androidboot.force_normal_boot "$GD/$V0/gk3boot.efi"; then
-        log "EFI/gk3boot/$V0/gk3boot.efi does not handle recovery in the boot image; not writing the pointer file"
-        return 0
-    fi
-    put_text "$GD/current" "$V0
-" || fail "writing the pointer file EFI/gk3boot/current failed"
-    log "pointer file EFI/gk3boot/current = $V0 (the first stage falls back to it if the new version fails)"
-}
-
-# ── 两种布局共用：版本目录与登记文件 ──
-# 只比较版本串相同与否，不比较新旧。版本串就是目录名，一个版本串只对应一个构建：
-#   EFI/gk3boot/<GV>/里已有的文件（非空）与vendor的不同，是同一版本串的另一个构建：保留ESP上的那一份，不写、不登记。
-#     同名的另一个构建无法试启动：原地覆盖的话，GV恰是当前版本时第一级采纳登记只记下id、不试启动，新的二进制
-#     不经试启动就成了当前版本，原先那份已证明可用的二进制也没了。
-#   ESP上的当前版本（指针文件）就是GV、版本目录里的文件也都在：不登记（ROM没有带来新的gk3boot）。
-#   其余：补写版本目录里缺少的文件，再写登记文件（slot=目标槽，tries=3）。
-trial_id() {   # 16位小写十六进制、不为全0；读不到/dev/urandom时用时间与$RANDOM
-    _id=$(od -An -tx1 -N8 /dev/urandom 2>/dev/null | tr -d ' \n')
-    case "$_id" in ????????????????) ;; *) _id="" ;; esac
-    case "$_id" in ''|*[!0-9a-f]*|0000000000000000) _id=$(printf '%08x%04x%04x' "$(date +%s)" "${RANDOM:-0}" "${RANDOM:-0}") ;; esac
-    echo "$_id"
-}
-gk3_version() {
-    [ -n "$GV" ] || return 0
-    _missing=0
-    for _f in gk3boot.efi fastboot.img; do
-        [ -f "$GK3_SRC/$_f" ] || continue
-        if [ ! -s "$GD/$GV/$_f" ]; then
-            _missing=1
-        elif ! cmp -s "$GK3_SRC/$_f" "$GD/$GV/$_f"; then
-            log "WARNING: EFI/gk3boot/$GV/ already holds a different build of gk3boot $GV; keeping it, not registering"
-            return 0
-        fi
-    done
-    _c=$(head -n 1 "$GD/current" 2>/dev/null | tr -d '\r')
-    if [ "$_c" = "$GV" ] && [ "$_missing" = 0 ]; then
-        log "gk3boot $GV is already the current version on the ESP; nothing to register"
+# ── 第一级（缺失或不是ABI 2时写）──
+stage1() {
+    if [ "$S1_WRITE" = 0 ]; then
+        log "first stage EFI/gk3boot/gk3boot.efi is already of ABI 2; leaving it"
         return 0
     fi
     if [ "$LAYOUT" = new ]; then
         avail_kb=$(df -k "$MNT" | tail -1 | awk '{print $4}')
-        need_kb=$(gk3_need_kb)
-        [ "$avail_kb" -gt "$need_kb" ] || fail "not enough space on the ESP: gk3boot $GV needs about ${need_kb} KB, ${avail_kb} KB free"
+        [ -f "$GD/gk3boot.efi" ] && avail_kb=$((avail_kb + $(stat -c%s "$GD/gk3boot.efi") / 1024))
+        need_kb=$(($(stat -c%s "$S1") / 1024 + 64))
+        [ "$avail_kb" -gt "$need_kb" ] || fail "not enough space on the ESP for the gk3boot first stage (${need_kb} KB needed, ${avail_kb} KB free)"
     fi
-    mkdir -p "$GD/$GV" || fail "mkdir EFI/gk3boot/$GV"
-    put_file "$GK3_SRC/gk3boot.efi" "$GD/$GV/gk3boot.efi" || fail "writing EFI/gk3boot/$GV/gk3boot.efi failed (ESP full?)"
-    if [ -f "$GK3_SRC/fastboot.img" ]; then
-        put_file "$GK3_SRC/fastboot.img" "$GD/$GV/fastboot.img" || fail "writing EFI/gk3boot/$GV/fastboot.img failed (ESP full?)"
+    mkdir -p "$GD" || fail "mkdir EFI/gk3boot"
+    if [ -f "$GD/gk3boot.efi" ]; then
+        log "first stage EFI/gk3boot/gk3boot.efi is not of ABI 2 (it cannot load the second stage from the boot image); replacing it"
     fi
-    _id=$(trial_id)
-    case "$_id" in ????????????????) ;; *) fail "could not make an id for the registration file" ;; esac
-    case "$_id" in *[!0-9a-f]*|0000000000000000) fail "could not make an id for the registration file ($_id)" ;; esac
-    put_text "$GD/trial" "GK3TRIAL 1
-version=$GV
-slot=$SUFFIX
-tries=3
-id=$_id
-" || fail "writing the registration file EFI/gk3boot/trial failed"
-    log "registered gk3boot $GV (slot _$SUFFIX, 3 tries, id $_id): unless the GK3 record already holds $GV as the current version, the first stage tries it at the next boot and it becomes the current version once the new system finishes booting"
+    put_file "$S1" "$GD/gk3boot.efi" || fail "writing the first stage EFI/gk3boot/gk3boot.efi failed"
 }
 
-# ── 旧布局：第一级（只在不存在时写）与gk3-android.conf（不存在或不能经第一级启动Android时写）──
+# ── 旧布局：gk3-android.conf（不存在或不能经第一级启动Android时写）──
 ANDROID_ENTRY='title      Android
 sort-key   0gk3
 efi        /EFI/gk3boot/gk3boot.efi
@@ -420,12 +318,7 @@ android_entry_ok() {   # $1=条目文件
         k == "architecture" && tolower(v) != "aa64" { bad = 1 }
         END { exit !(t && n && !bad) }' "$1"
 }
-old_stage1() {
-    if [ -f "$GD/gk3boot.efi" ]; then
-        log "first stage EFI/gk3boot/gk3boot.efi is already there; leaving it"
-    else
-        put_file "$S1" "$GD/gk3boot.efi" || fail "writing the first stage EFI/gk3boot/gk3boot.efi failed"
-    fi
+old_entry() {
     if [ -f "$ENTDIR/gk3-android.conf" ] && android_entry_ok "$ENTDIR/gk3-android.conf"; then
         log "loader/entries/gk3-android.conf is already there; leaving it"
     else
@@ -437,10 +330,10 @@ old_stage1() {
     fi
 }
 
-# ── 旧布局：改写两槽的旧入口条目（必须在指针文件、登记文件与第一级都写好之后）──
+# ── 旧布局：改写两槽的旧入口条目（必须在第一级与gk3-android.conf都写好之后）──
 # 有旧入口条目gk3boot-android-<x>.conf或gk3boot-android-<x>+N[-M].conf时，以不带计数的那份为原件（没有就取任一份），
 # 只把efi行换成第一级、删去version行，其余各行（title、sort-key、options）逐字节保留，写成不带计数的
-# gk3boot-android-<x>.conf，再删除该槽其余带计数的文件名。保留options：回落到0.3.0时它只从options读gk3.dispatch。
+# gk3boot-android-<x>.conf，再删除该槽其余带计数的文件名。options里的gk3.hint、gk3.dispatch第一级与第二级照样认。
 # 去掉计数：用完计数的条目systemd-boot会排到最后，default改为命中直连条目，第一级就不运行了；新HAL也不再祝福条目。
 # 某槽没有旧入口条目时（persist.vendor.gaokun3.gk3boot=off，或旧ROM从未部署过gk3boot）新建，否则下一次OTA之后
 # systemd-boot仍按default经直连条目启动旧槽，更新被静默撤销。最后删除.staged；gk3prev与gk3boot-tools.conf不动。
@@ -486,13 +379,12 @@ old_rewrite() {
 
 if [ "$LAYOUT" = old ]; then
     old_sync
-    old_pointer
-    gk3_version
-    old_stage1
+    stage1
+    old_entry
     old_rewrite
     log "migrated to the two-stage gk3boot: the old entries point to the first stage; the HAL cleans up the old layout once the new system finishes booting"
 else
-    gk3_version
+    stage1
 fi
 
 sync

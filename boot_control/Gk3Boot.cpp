@@ -1,31 +1,20 @@
 /*
- * gk3boot（统一启动入口）的Android侧：开机完成时维护misc里的GK3记录与ESP上gk3boot的文件。
+ * gk3boot（统一启动入口）的Android侧：开机完成时维护misc里的GK3记录，从旧布局迁移之后清理ESP上的旧条目与副本。
  * 设计见gk3boot仓库README.md。
  *
  * 本逻辑作为boot_control HAL的后台线程运行，复用HAL已具备的ESP挂载与misc读写权限（hal_bootctl_default）。
  *
- * ESP上的gk3boot：EFI/gk3boot/gk3boot.efi是第一级（固定路径，由安装器写入，从旧布局迁移时由OTA的postinstall写入），
- * EFI/gk3boot/<版本>/是版本目录（第二级gk3boot.efi与执行端fastboot.img），EFI/gk3boot/current是指针文件（已知可用的
- * 版本），EFI/gk3boot/trial是OTA的postinstall写的登记文件。第一级把登记采纳进GK3记录的第二级版本块，按记录试启动
- * 新版本并扣减次数；第二级把加载它的第一级与版本目录经cmdline交给Android（ro.boot.gk3boot.s1、.dir、.trial）。
+ * gk3boot分两级：ESP上固定路径的第一级EFI/gk3boot/gk3boot.efi（安装器写入，从旧布局迁移时或ESP上的第一级不认
+ * 第一级ABI 2时由OTA的postinstall写入）选槽、为未确认的槽扣tries，再从这一槽boot镜像的second段加载第二级。第二级
+ * 随ROM走A/B，HAL不再管理它的版本。经第一级启动时第二级把第一级的版本经cmdline交给Android（ro.boot.gk3boot.s1）。
  *
  * 开机完成线程（Worker）：rc把sys.boot_completed=1中转为vendor.gaokun3.boot.done=1（HAL无权读取boot_status_prop），
  * 每次开机只做一次；HAL重启时vendor.gaokun3.bootentry.done已有值则跳过。
- *   1. 读改写misc+8KiB的GK3记录（记录无效时只读，不创建记录）：
- *      a. 版本块（Decide）：经第一级试启动的版本走到了开机完成，且版本与槽都与登记相符时提交为当前版本；不符时作废
- *         （标为失败，trial_ver保留）；不经第一级或不是试启动时不动进行中的试启动。之后若没有进行中的试启动、经第一级、
- *         不是试启动、加载的目录又不是当前版本，就接管为当前版本（记录丢了版本块，第一级按指针文件或目录扫描找到的
- *         版本已证明可用）。失败的trial_ver留在记录里，直到第一级采纳下一份登记，其间第一级的目录扫描不选它；它的
- *         版本目录在2c里删除，采纳下一份登记之后扫描就认不出它了。
- *      b. 清零boot_streak，取出未通知的事件并标为已通知，只把需要提醒用户的事件交给Parts。
- *      写入后按字节读回并重新校验CRC。
- *   2. 记录无需写入或已写成功时整理ESP（EspWork）。先只读挂载算出变更，确有变更才读写挂载（vfat读写挂载即会置脏位，
- *      正常开机对ESP零写入）：
- *      a. 指针文件与当前版本不同时改写；
- *      b. 已被第一级采纳、且已没有进行中试启动的登记文件删除；
- *      c. 经第一级、加载的就是当前版本时：先清理旧布局（MigrationCleanup，只做一次），再回收版本目录（Reclaim）；
- *         其余情形只删除失败的试启动版本的目录（DropFailedTrial），记录里的FAILED保留。
- *      每一步都可重入：任何一步失败就停下，下次开机按ESP的现状继续。
+ *   1. 读改写misc+8KiB的GK3记录（记录无效时只读，不创建记录）：清零boot_streak，取出未通知的事件并标为已通知，只把
+ *      需要提醒用户的事件交给Parts。写入后按字节读回并重新校验CRC。
+ *   2. 经第一级启动、且gk3-android.conf能经第一级启动Android时，清理旧布局（MigrationCleanup）。先只读挂载算出变更，
+ *      确有变更才读写挂载（vfat读写挂载即会置脏位，正常开机对ESP零写入）。每一步都可重入：任何一步失败就停下，
+ *      下次开机按ESP的现状继续。
  *   3. 导出vendor.gaokun3.bootentry.*供Parts使用，最后写done。
  *
  * Copyright 2026 The gaokun-android contributors
@@ -110,23 +99,13 @@ int BlkFlush(void* ctx) {
     return fsync(*static_cast<int*>(ctx)) == 0 ? 0 : -1;
 }
 
-// 导出到notify属性、交给Parts（BootEntryNotifier）提醒用户的事件，及其在属性里的名字。Parts目前只认fallback，
-// 另外三个只出现在它的logcat里，不发通知。
-// 其余事件只记入logcat：wipe_failed/refused_merging/bootloop/noslot已在执行端屏幕展示；recovery_loop在有执行端时
-// 同样展示；bcb_dropped为迁移丢弃的无效旧请求或未识别命令；migrated/bcb_ignored只是记录；10–13是停用的双系统事件。
+// 导出到notify属性、交给Parts（BootEntryNotifier）提醒用户的事件，及其在属性里的名字。
+// 其余事件只记入logcat：boot_corrupt（boot镜像内容无效或second段里没有可用的第二级，标为不可启动后换槽）只在OTA
+// 之后启动新槽时出现，换槽的那次开机同时记fallback，由fallback的通知覆盖；wipe_failed/refused_merging/bootloop/
+// noslot已在执行端屏幕展示；recovery_loop在有执行端时同样展示；bcb_dropped为迁移丢弃的无效旧请求或未识别命令；
+// migrated/bcb_ignored只是记录；10–13（双系统）与15、16（ESP上版本目录的两级加载）已停用。
 const char* NotifyName(uint16_t code) {
-    switch (code) {
-        case GK3_EV_FALLBACK:
-            return "fallback";          // 选中的槽无法启动，回落到另一槽
-        case GK3_EV_BOOT_CORRUPT:
-            return "boot_corrupt";      // boot_x内容损坏，标为不可启动后换槽
-        case GK3_EV_S2_TRIAL_FAILED:
-            return "gk3boot_rollback";  // gk3boot的新版本试启动失败，改用当前版本
-        case GK3_EV_S2_FALLBACK:
-            return "gk3boot_fallback";  // 第一级没有按记录直接加载第二级（记录缺版本信息或当前版本无法加载）
-        default:
-            return nullptr;
-    }
+    return code == GK3_EV_FALLBACK ? "fallback" : nullptr;  // 选中的槽无法启动，回落到另一槽
 }
 
 // 串行化同进程内对misc的读写（开机完成线程与请求线程）。
@@ -206,68 +185,20 @@ bool RecRmw(const std::function<bool(uint8_t*)>& edit, bool* valid, std::string*
 
 // 本次开机的输入（第二级经cmdline交给Android的键）。
 struct BootInfo {
-    std::string dir;    // ro.boot.gk3boot.dir：加载的版本目录名
     bool via_s1 = false;  // ro.boot.gk3boot.s1非空：经第一级启动
-    bool trial = false;   // ro.boot.gk3boot.trial=1：这次是试启动版本
     int slot = -1;        // ro.boot.slot_suffix：0=_a、1=_b，其他为-1
 };
 
 BootInfo ReadBootInfo() {
     BootInfo bi;
-    bi.dir = GetProperty("ro.boot.gk3boot.dir", "");
     bi.via_s1 = !GetProperty("ro.boot.gk3boot.s1", "").empty();
-    bi.trial = GetProperty("ro.boot.gk3boot.trial", "") == "1";
     const std::string suffix = GetProperty("ro.boot.slot_suffix", "");
     bi.slot = suffix == "_a" ? 0 : suffix == "_b" ? 1 : -1;
     return bi;
 }
 
 std::string SlotName(int s) {
-    return s == 0 ? "_a" : s == 1 ? "_b" : s == GK3_S2_SLOT_ANY ? "any" : "?";
-}
-
-void SetVer(char out[64], const std::string& v) {
-    memset(out, 0, 64);
-    memcpy(out, v.data(), std::min<size_t>(v.size(), GK3_S2_VER_MAX));
-}
-
-// 版本块的判定。rec为有效记录；返回true表示改了rec（需写回）。
-bool Decide(uint8_t* rec, const BootInfo& bi) {
-    gk3_s2rec b;
-    gk3_rec_s2_get(rec, &b);
-    if (!b.present) b.trial_slot = GK3_S2_SLOT_ANY;  // 接管时新建的块：没有试启动
-    bool changed = false;
-    // 先处理试启动：只看经第一级的试启动开机
-    if (b.trial_state == GK3_S2T_PENDING && bi.via_s1 && bi.trial) {
-        const bool slot_ok = b.trial_slot == GK3_S2_SLOT_ANY || (bi.slot >= 0 && b.trial_slot == bi.slot);
-        if (gk3_s2_ver_eq(bi.dir.c_str(), b.trial_ver) && slot_ok) {
-            LOG(INFO) << "gk3boot: trial version " << b.trial_ver << " reached boot completion on slot "
-                      << SlotName(bi.slot) << "; committing it as the current version (was '" << b.cur_ver << "')";
-            SetVer(b.cur_ver, bi.dir);
-            b.trial_state = GK3_S2T_NONE;
-            b.trial_left = 0;
-            b.trial_slot = GK3_S2_SLOT_ANY;
-            memset(b.trial_ver, 0, sizeof(b.trial_ver));
-            gk3_rec_s2_put(rec, &b);
-        } else {
-            LOG(WARNING) << "gk3boot: this trial boot does not match the registration (loaded " << bi.dir << " on slot "
-                         << SlotName(bi.slot) << ", registered " << b.trial_ver << " for slot " << SlotName(b.trial_slot)
-                         << "); marking the trial failed";
-            gk3_s1_trial_failed(rec, GK3_S2F_VOIDED);
-            gk3_rec_s2_get(rec, &b);
-        }
-        changed = true;
-    }
-    // 再处理当前版本：接管
-    if (b.trial_state != GK3_S2T_PENDING && bi.via_s1 && !bi.trial && gk3_s2_ver_ok(bi.dir.c_str()) &&
-        !gk3_s2_ver_eq(bi.dir.c_str(), b.cur_ver)) {
-        LOG(INFO) << "gk3boot: booted " << bi.dir << " through the first stage, but the record's current version is '"
-                  << b.cur_ver << "'; taking " << bi.dir << " over as the current version";
-        SetVer(b.cur_ver, bi.dir);
-        gk3_rec_s2_put(rec, &b);
-        changed = true;
-    }
-    return changed;
+    return s == 0 ? "_a" : s == 1 ? "_b" : "?";
 }
 
 struct RecResult {
@@ -275,19 +206,15 @@ struct RecResult {
     bool valid = false;                    // misc中是否存在有效的GK3记录
     int streak = -1;                       // 清零前的boot_streak值
     std::vector<std::string> notify;       // 未通知且需提醒的事件名（去重，按旧到新）
-    gk3_s2rec s2{};                        // 判定之后的版本块
     std::string error;
 };
 
-RecResult UpdateRecord(const BootInfo& bi) {
+RecResult UpdateRecord() {
     RecResult r;
     uint32_t upto = 0;
-    bool pending = false, decided = false;
+    bool pending = false;
     r.ok = RecRmw(
             [&](uint8_t* rec) {
-                decided = Decide(rec, bi);
-                gk3_rec_s2_get(rec, &r.s2);
-                // 判定之后再取事件：作废时追加的事件这次开机就交给Parts。
                 r.streak = gk3_rec_boot_streak(rec);
                 gk3_event ev[GK3_EV_N];
                 uint32_t n = std::min<uint32_t>(gk3_rec_events(rec, ev, GK3_EV_N), GK3_EV_N);
@@ -302,16 +229,16 @@ RecResult UpdateRecord(const BootInfo& bi) {
                     if (name && std::find(r.notify.begin(), r.notify.end(), name) == r.notify.end())
                         r.notify.push_back(name);
                 }
-                if (!decided && r.streak == 0 && !pending) return false;  // 正常开机无变更时不写入
+                if (r.streak == 0 && !pending) return false;  // 正常开机无变更时不写入
                 gk3_rec_set_boot_streak(rec, 0);
                 if (pending) gk3_rec_events_mark_notified(rec, upto);
                 return true;
             },
             &r.valid, &r.error);
-    if (r.ok && r.valid && (decided || r.streak != 0 || pending))
+    if (r.ok && r.valid && (r.streak != 0 || pending))
         LOG(INFO) << "gk3boot: GK3 record updated: boot_streak " << r.streak << " -> 0"
                   << (pending ? ", events up to seq " + std::to_string(upto) + " marked notified" : "")
-                  << (decided ? ", version block changed" : "") << " (written, read back OK)";
+                  << " (written, read back OK)";
     if (!r.valid) r.notify.clear();
     return r;
 }
@@ -319,7 +246,6 @@ RecResult UpdateRecord(const BootInfo& bi) {
 // ESP上的文件
 
 std::string EntriesDir() { return std::string(kEspRoot) + "/loader/entries"; }
-std::string Gk3Dir() { return std::string(kEspRoot) + "/EFI/gk3boot"; }
 
 std::string Lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
@@ -519,31 +445,6 @@ bool RemoveDir(Pass* p, const std::string& path) {
     return true;
 }
 
-// a. 指针文件EFI/gk3boot/current：一行版本串加LF；内容与当前版本不同时改写（结尾LF可有可无）。
-bool SyncPointer(Pass* p, const std::string& cur) {
-    const std::string path = Gk3Dir() + "/current";
-    std::string have;
-    if (android::base::ReadFileToString(path, &have) && (have == cur || have == cur + "\n")) return true;
-    if (!p->dry) LOG(INFO) << "gk3boot: pointer file EFI/gk3boot/current -> " << cur;
-    return WriteFileAtomic(p, path, cur + "\n");
-}
-
-// 登记文件EFI/gk3boot/trial（解析规则在libgk3core）。
-struct TrialFile {
-    bool present = false;  // 文件存在
-    bool valid = false;    // 解析成功
-    gk3_s2req req{};
-};
-
-TrialFile ReadTrialFile() {
-    TrialFile t;
-    std::string buf;
-    if (!android::base::ReadFileToString(Gk3Dir() + "/trial", &buf)) return t;
-    t.present = true;
-    t.valid = gk3_s2req_parse(reinterpret_cast<const uint8_t*>(buf.data()), buf.size(), &t.req) == GK3_OK;
-    return t;
-}
-
 // 旧布局的条目：入口条目、暂存条目、上一版条目与执行端条目（只认我们以前写的名字）。
 bool OldGk3Entry(const std::string& n) {
     return fnmatch("gk3boot-android-[ab]*.conf", n.c_str(), 0) == 0 ||
@@ -587,11 +488,11 @@ std::set<std::string> OldEntries(bool log) {
     return doomed;
 }
 
-// 删除条目之后仍在的.conf是否引用了ESP上的某个目录（esp_dir形如"/<mid>/android/"、"/EFI/gk3boot/<ver>/"）：文件里任何
+// 删除条目之后仍在的.conf是否引用了ESP上的某个目录（esp_dir形如"/<mid>/android/"）：文件里任何
 // 地方出现这个路径都算，不按键解析。外层取哪一行各不相同（同一个键出现多次时systemd-boot用最后一个efi或linux行，Visor用
 // 第一个、uki行算作efi行；systemd-boot还把CR当作换行、去掉值两端的引号），多算只会多保留一个目录。反斜杠按斜杠算、连续的
-// 斜杠算一个（systemd-boot的convert_efi_path：路径写成\<mid>\android\slot_a\Image或//EFI//gk3boot//<ver>//gk3boot.efi
-// 也能启动，OldEntries把前一种直连条目当作用户改过的保留下来，它用的目录也要留着），"/./"算一个斜杠，不带开头的斜杠也算
+// 斜杠算一个（systemd-boot的convert_efi_path：路径写成\<mid>\android\slot_a\Image也能启动，OldEntries把这种直连
+// 条目当作用户改过的保留下来，它用的目录也要留着），"/./"算一个斜杠，不带开头的斜杠也算
 // （systemd-boot与Visor都按ESP的根目录打开相对路径），不分大小写（vfat）。判断与安装器的gk3w_entry_refs_path相同。
 bool Referenced(const std::set<std::string>& doomed, const std::string& esp_dir) {
     // 不带开头的斜杠比：相对路径也认，以斜杠开头的照样包含在内
@@ -646,13 +547,13 @@ bool StripDefaultLine(Pass* p) {
     return WriteFileAtomic(p, path, out);
 }
 
-// 迁移清理（只在经第一级、加载的就是当前版本、且gk3-android.conf能经第一级启动时，见AndroidEntryUsable）。按顺序：
+// 迁移清理（只在经第一级启动、且gk3-android.conf能经第一级启动时，见AndroidEntryUsable）。按顺序：
 //   1. loader.conf里我们的default行；
 //   2. 旧的入口、暂存、上一版与执行端条目；
 //   3. 直连条目（linux行恰为/<mid>/android/slot_<x>/Image；改过的保留）与改名为.disabled的直连条目；
 //   4. 救援与recovery条目（linux行在/<mid>/android/下）；
 //   5. ESP上的内核副本与救援系统/<mid>/android/、/<mid>/rescue/（仍被留下的条目引用的保留），/<mid>/空了再删。
-// 每一步之后gk3-android.conf都在，断电不影响启动。*doomed返回第2–4步要删的条目（回收版本目录时不再算它们的引用）。
+// 每一步之后gk3-android.conf都在，断电不影响启动。*doomed返回第2–4步要删的条目。
 bool MigrationCleanup(Pass* p, std::set<std::string>* doomed) {
     if (!StripDefaultLine(p)) return false;
     *doomed = OldEntries(!p->dry);
@@ -678,65 +579,15 @@ bool MigrationCleanup(Pass* p, std::set<std::string>* doomed) {
     return true;
 }
 
-// 指针文件里的版本，读法与第一级相同：去掉最后一个LF，须合版本串规则；没有或不合规时返回空串。
-std::string PointerVersion() {
-    std::string have;
-    if (!android::base::ReadFileToString(Gk3Dir() + "/current", &have)) return "";
-    if (!have.empty() && have.back() == '\n') have.pop_back();
-    const std::string v = have.c_str();
-    return gk3_s2_ver_ok(v.c_str()) ? v : "";
-}
-
-// 失败的试启动版本的目录离开ESP，记录里的FAILED照旧保留、不改记录。第一级的目录扫描只按记录跳过最近一个失败的版本，
-// 采纳下一份登记时它就被覆盖；目录若还留在ESP上，下一次试启动再失败、记录里又没有当前版本与指针文件时，扫描会不扣次数
-// 地加载这个失败过的版本，它若开机即卡死，每次开机都重复。回收（Reclaim）只在经第一级加载当前版本时做，迁移失败后经
-// 0.3.0启动、经直连条目启动或停在终止路径的设备都等不到，所以这一步不看是否经第一级。当前版本、指针文件所指的版本、
-// 未被采纳的登记里的版本与仍被条目引用的目录（Referenced）不删。
-bool DropFailedTrial(Pass* p, const gk3_s2rec& b, const TrialFile& t) {
-    if (b.trial_state != GK3_S2T_FAILED || !gk3_s2_ver_ok(b.trial_ver)) return true;
-    if (gk3_s2_ver_eq(b.trial_ver, b.cur_ver) || gk3_s2_ver_eq(b.trial_ver, PointerVersion().c_str()) ||
-        (t.valid && t.req.id != b.req_id && gk3_s2_ver_eq(b.trial_ver, t.req.ver)) ||
-        Referenced({}, std::string("/EFI/gk3boot/") + b.trial_ver + "/"))
-        return true;
-    for (const auto& n : ListDir(Gk3Dir())) {
-        const std::string path = Gk3Dir() + "/" + n;
-        if (!gk3_s2_ver_eq(n.c_str(), b.trial_ver) || !IsDir(path)) continue;
-        if (!p->dry)
-            LOG(INFO) << "gk3boot: removing EFI/gk3boot/" << n << "/ of the failed trial (the record keeps the failure)";
-        if (!RemoveDir(p, path)) return false;
-    }
-    return true;
-}
-
-// 回收版本目录：保留当前版本、进行中的试启动版本、未被采纳的登记文件里的版本，以及仍被条目引用的版本目录（Referenced，
-// doomed里的条目不算），删除EFI/gk3boot/下其余名字合gk3_s2_ver_ok的子目录（保留名current、trial、log、probe等不合规，
-// 不会被删）。失败或作废的试启动目录也在这里删除，记录里的trial_ver照旧保留。
-bool Reclaim(Pass* p, const gk3_s2rec& b, const TrialFile& t, const std::set<std::string>& doomed) {
-    std::set<std::string> keep = {Lower(b.cur_ver)};
-    if (b.trial_state == GK3_S2T_PENDING && b.trial_ver[0]) keep.insert(Lower(b.trial_ver));
-    if (t.valid && t.req.id != b.req_id) keep.insert(Lower(t.req.ver));
-    for (const auto& n : ListDir(Gk3Dir())) {
-        const std::string path = Gk3Dir() + "/" + n;
-        if (!gk3_s2_ver_ok(n.c_str()) || keep.count(Lower(n)) || !IsDir(path) ||
-            Referenced(doomed, "/EFI/gk3boot/" + n + "/"))
-            continue;
-        if (!p->dry) LOG(INFO) << "gk3boot: reclaiming EFI/gk3boot/" << n << "/ (no longer needed)";
-        if (!RemoveDir(p, path)) return false;
-    }
-    return true;
-}
-
 struct EspResult {
     bool mounted = false;
-    bool settled = false;   // 经第一级、加载的就是当前版本
     bool cleaned = false;   // 迁移清理已完成（之后可删旧模式的LoaderEntryDefault）
-    bool executor = false;  // 当前版本目录里有执行端fastboot.img
     std::set<std::string> doomed;   // 迁移清理要删的条目（OldEntries，文件名转小写），只读的一遍里就已算出
     std::string error;
 };
 
-// 单遍执行；dry模式下通过p->changed返回是否需要写入。
-EspResult OnePass(Pass* p, const BootInfo& bi, const gk3_s2rec& b) {
+// 单遍执行；dry模式下通过p->changed返回是否需要写入。调用方只在经第一级启动时调用。
+EspResult OnePass(Pass* p) {
     EspResult r;
     MountedEsp esp(p->dry);
     if (!esp.ok()) {
@@ -744,31 +595,6 @@ EspResult OnePass(Pass* p, const BootInfo& bi, const gk3_s2rec& b) {
         return r;
     }
     r.mounted = true;
-    const TrialFile trial = ReadTrialFile();
-    r.settled = bi.via_s1 && gk3_s2_ver_eq(bi.dir.c_str(), b.cur_ver);
-    if (b.cur_ver[0]) r.executor = Exists(Gk3Dir() + "/" + b.cur_ver + "/fastboot.img");
-
-    // a. 指针文件
-    if (b.cur_ver[0] && !SyncPointer(p, b.cur_ver)) {
-        r.error = "write EFI/gk3boot/current failed";
-        return r;
-    }
-    // b. 登记文件：已被第一级采纳（id等于req_id）且已没有进行中的试启动时删除；尚未采纳的不删。
-    if (trial.valid && trial.req.id == b.req_id && b.trial_state != GK3_S2T_PENDING) {
-        if (!p->dry)
-            LOG(INFO) << "gk3boot: registration " << trial.req.ver << " was handled (trial "
-                      << (b.trial_state == GK3_S2T_FAILED ? "failed" : "finished") << "); removing EFI/gk3boot/trial";
-        if (!RemoveFile(p, Gk3Dir() + "/trial")) {
-            r.error = "remove EFI/gk3boot/trial failed";
-            return r;
-        }
-    }
-    if (!r.settled) {
-        // c. 不经第一级或加载的不是当前版本：不做迁移清理与回收，只删除失败的试启动版本的目录
-        if (!DropFailedTrial(p, b, trial)) r.error = "removing the failed trial directory failed";
-        return r;
-    }
-    // c. 迁移清理与回收版本目录
     std::set<std::string> doomed;
     if (!Exists(EntriesDir() + "/" + kAndroidEntry)) {
         if (!p->dry) LOG(ERROR) << "gk3boot: loader/entries/" << kAndroidEntry << " is missing; not cleaning up";
@@ -787,20 +613,15 @@ EspResult OnePass(Pass* p, const BootInfo& bi, const gk3_s2rec& b) {
         }
         r.cleaned = true;
     }
-    if (!Reclaim(p, b, trial, doomed)) {
-        AddError(&r.error, "reclaiming version directories failed");
-        return r;
-    }
     return r;
 }
 
-EspResult EspWork(const BootInfo& bi, const gk3_s2rec& b) {
+EspResult EspWork() {
     Pass dry;
-    EspResult r = OnePass(&dry, bi, b);
+    EspResult r = OnePass(&dry);
     if (!r.mounted) return r;
     if (!dry.changed) {
-        LOG(INFO) << "gk3boot: ESP already in the wanted state (current version '" << b.cur_ver
-                  << "'), mounted read-only, nothing written";
+        LOG(INFO) << "gk3boot: ESP already in the wanted state, mounted read-only, nothing written";
         return r;
     }
     // 迁移清理要删掉LoaderEntrySelected所指的条目时，删除之前先改用gk3-android（导出android属性）并处理OneShot：
@@ -815,7 +636,7 @@ EspResult EspWork(const BootInfo& bi, const gk3_s2rec& b) {
     }
     Pass real;
     real.dry = false;
-    return OnePass(&real, bi, b);
+    return OnePass(&real);
 }
 
 // 迁移清理完成之后：旧布局特有的LoaderEntryDefault值（指向旧的入口、上一版或直连条目，id已转小写）删除；
@@ -837,20 +658,19 @@ void Worker() {
     const BootInfo bi = ReadBootInfo();
     const std::string event = GetProperty("ro.boot.gk3boot.event", "");
     LOG(INFO) << "gk3boot: boot completed; s1=" << GetProperty("ro.boot.gk3boot.s1", "<none>")
-              << " dir=" << (bi.dir.empty() ? "<none>" : bi.dir) << " trial=" << (bi.trial ? 1 : 0)
               << " slot=" << SlotName(bi.slot) << " event=" << (event.empty() ? "-" : event);
 
-    RecResult rec = UpdateRecord(bi);
+    RecResult rec = UpdateRecord();
     std::vector<std::string> notify = rec.notify;
     // 无有效GK3记录时（观察模式不写misc）退回cmdline的event；有记录时以事件环为准避免重复通知。
     if (!rec.valid && event == "fallback") notify.push_back(event);
 
     std::string err = rec.error;
     EspResult esp;
-    // ESP的整理以记录为依据：记录读写失败时不动ESP（例如提交没写成就删登记文件，试启动的信息就丢了）；
-    // 记录无效时没有可做的。
-    if (rec.ok && rec.valid) {
-        esp = EspWork(bi, rec.s2);
+    // 迁移清理只在经第一级启动时做：这次开机证明了gk3-android.conf → 第一级 → 第二级这条路走得通。
+    // 不经第一级（旧条目、直连条目或观察用的专用条目）时不动ESP。
+    if (bi.via_s1) {
+        esp = EspWork();
         AddError(&err, esp.error);
         // 旧布局特有的默认项：外层还列出、又不是这次正要删的条目（用户保留的直连条目、名字凑巧相像的用户条目）不删
         if (esp.cleaned)
@@ -866,7 +686,7 @@ void Worker() {
     Out("event", event);
     Out("notify", android::base::Join(notify, ","));
     Out("streak", rec.streak < 0 ? "" : std::to_string(rec.streak));
-    Out("executor", dispatch && esp.executor ? "1" : "0");
+    Out("executor", dispatch && GetProperty("ro.boot.gk3boot.executor", "") == "1" ? "1" : "0");
     Out("error", err);
     Out("done", std::to_string(time(nullptr)) + "-" + std::to_string(getpid()));
 }
