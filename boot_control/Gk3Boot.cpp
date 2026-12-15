@@ -1,5 +1,5 @@
 /*
- * gk3boot（统一启动入口）的Android侧：开机完成时维护misc里的GK3记录，从旧布局迁移之后清理ESP上的旧条目与副本。
+ * gk3boot（统一启动入口）的Android侧：开机完成时维护misc里的GK3记录，从旧布局迁移之后清理ESP上的旧条目、副本与版本目录。
  * 设计见gk3boot仓库README.md。
  *
  * 本逻辑作为boot_control HAL的后台线程运行，复用HAL已具备的ESP挂载与misc读写权限（hal_bootctl_default）。
@@ -547,12 +547,22 @@ bool StripDefaultLine(Pass* p) {
     return WriteFileAtomic(p, path, out);
 }
 
+// EFI/gk3boot/下旧布局的版本目录：名字合版本串的规则（gk3_s2_ver_ok），不是保留名gk3boot.efi、log、probe（不分大小写），
+// 也不以.new结尾。log/是第二级的日志，probe/是gk3probe的目录。规则同安装器的old_ver_dir。
+bool OldVersionDir(const std::string& d) {
+    if (!gk3_s2_ver_ok(d.c_str()) || (d.size() >= 4 && strcasecmp(d.c_str() + d.size() - 4, ".new") == 0)) return false;
+    for (const char* r : {"gk3boot.efi", "log", "probe"})
+        if (strcasecmp(d.c_str(), r) == 0) return false;
+    return true;
+}
+
 // 迁移清理（只在经第一级启动、且gk3-android.conf能经第一级启动时，见AndroidEntryUsable）。按顺序：
 //   1. loader.conf里我们的default行；
 //   2. 旧的入口、暂存、上一版与执行端条目；
 //   3. 直连条目（linux行恰为/<mid>/android/slot_<x>/Image；改过的保留）与改名为.disabled的直连条目；
 //   4. 救援与recovery条目（linux行在/<mid>/android/下）；
-//   5. ESP上的内核副本与救援系统/<mid>/android/、/<mid>/rescue/（仍被留下的条目引用的保留），/<mid>/空了再删。
+//   5. ESP上的内核副本与救援系统/<mid>/android/、/<mid>/rescue/（仍被留下的条目引用的保留），/<mid>/空了再删；
+//   6. 旧布局的版本目录EFI/gk3boot/<版本>/（入口与执行端；仍被留下的条目引用的保留）。
 // 每一步之后gk3-android.conf都在，断电不影响启动。*doomed返回第2–4步要删的条目。
 bool MigrationCleanup(Pass* p, std::set<std::string>* doomed) {
     if (!StripDefaultLine(p)) return false;
@@ -575,6 +585,15 @@ bool MigrationCleanup(Pass* p, std::set<std::string>* doomed) {
         }
         // 删过其中的目录之后空了，这个目录随之删掉（不空时rmdir失败，留着）。
         if (removed && !p->dry && rmdir(top.c_str()) == 0) LOG(INFO) << "gk3boot: removed /" << mid << "/";
+    }
+    const std::string gk3 = std::string(kEspRoot) + "/EFI/gk3boot";
+    for (const auto& d : ListDir(gk3)) {
+        if (!OldVersionDir(d) || !IsDir(gk3 + "/" + d)) continue;
+        if (Referenced(*doomed, "/EFI/gk3boot/" + d + "/")) {
+            if (!p->dry) LOG(WARNING) << "gk3boot: keeping /EFI/gk3boot/" << d << "/: an entry still uses it";
+            continue;
+        }
+        if (!RemoveDir(p, gk3 + "/" + d)) return false;
     }
     return true;
 }

@@ -50,9 +50,9 @@ NOVER=$P/nover.efi; mkpe "$NOVER" n 1000 'gk3boot-stage1 s1abi=2'
 ABI1=$P/abi1.efi; mkpe "$ABI1" o 1000 'gk3boot-stage1 0.5.0 s1abi=1'
 NOMZ=$P/nomz.efi; { printf 'XZ'; head -c 1000 /dev/zero | tr '\0' m; printf 'gk3boot-stage1 0.5.0 s1abi=2\0'; } > "$NOMZ"
 EMPTY=$P/empty.efi; : > "$EMPTY"
-# 0.3.0 的第二级（旧布局的版本目录里）
+# v1.0.0 的 HAL 部署的统一启动入口（旧布局的版本目录里）
 EFIRAB=$P/old-rab.efi; mkpe "$EFIRAB" y 3000 'androidboot.force_normal_boot'
-V0=0.3.0
+V0=0.2.0-e5.g1111111   # v1.0.0 的版本目录名（prebuilt-gk3boot/version）
 MID=8a29534fa802480d9fbb71aa18c01d7b; MID2=0123456789abcdef0123456789abcdef
 E=$P/run/esp/loader/entries; GD=$P/run/esp/EFI/gk3boot
 ANDROID_ENTRY='title      Android
@@ -94,7 +94,7 @@ prev() {   # prev <名字>：上一版设计在新布局上留下的版本目录
     mkpe "$_g/0.4.0/gk3boot.efi" z 3000 'gk3.s1abi=' 'androidboot.force_normal_boot'; printf '\037\213 fastboot' > "$_g/0.4.0/fastboot.img"
     printf '0.4.0\n' > "$_g/current"; printf 'GK3TRIAL 1\nversion=0.4.1\nslot=b\ntries=3\nid=0123456789abcdef\n' > "$_g/trial"
 }
-oldent() {   # oldent <场景> <文件名> <版本> <槽>：0.3.0 部署的旧入口条目，与它的版本目录
+oldent() {   # oldent <场景> <文件名> <版本> <槽>：v1.0.0 的 HAL 部署的旧入口条目，与它的版本目录
     S=$P/sc-$1; mkdir -p "$S/esp/EFI/gk3boot/$3"
     [ -f "$S/esp/EFI/gk3boot/$3/gk3boot.efi" ] || cp "$EFIRAB" "$S/esp/EFI/gk3boot/$3/gk3boot.efi"
     printf 'title      Android\nversion    gk3boot-%s\nsort-key   0gk3\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.observe=0 gk3.hint=%s gk3.dispatch=1\n' "$3" "$3" "$4" > "$S/esp/loader/entries/$2"
@@ -378,15 +378,15 @@ if [ -x "$D" ] && [ -x "$GM" ] && [ -n "${SH:-}" ]; then
     chk "gk3-misc init（不再带 --s2ver）成功：记录有效、只有一条未通知的 migrated" '[ "$IR" = 0 ] && grep -q "^MISCINIT slot=a " "$T/init.log" && gkd | grep -q "^GK3      valid " && [ "$(unnotified)" = 1 ] && gkd | grep -qE "^ +#1 migrated "'
     pi
     chk "postinstall RC=0、第一级换成 vendor 的；版本目录、current、trial 原样" '[ "$RC" = 0 ] && same "$STAGE1" "$HE/EFI/gk3boot/gk3boot.efi" && [ "$(tree)" = "./EFI/BOOT/BOOTAA64.EFI ./EFI/gk3boot/0.4.0/fastboot.img ./EFI/gk3boot/0.4.0/gk3boot.efi ./EFI/gk3boot/current ./EFI/gk3boot/gk3boot.efi ./EFI/gk3boot/trial ./loader/entries/gk3-android.conf " ]'
-    X0=$(snap "$HE"); hal 0.5.0 b
-    chk "HAL：只读挂一次、ESP 一字未改、error 空、notify 空" 'echo "$OUT" | grep -qx "mounts: ro=1 rw=0" && [ "$(snap "$HE")" = "$X0" ] && [ -z "$(hp error)" ] && [ -z "$(hp notify)" ]'
+    hal 0.5.0 b
+    chk "HAL：读写挂一次，删掉没有条目引用的版本目录 0.4.0/，其余文件原样；error 空、notify 空" 'echo "$OUT" | grep -qx "mounts: ro=1 rw=1" && [ "$(tree)" = "./EFI/BOOT/BOOTAA64.EFI ./EFI/gk3boot/current ./EFI/gk3boot/gk3boot.efi ./EFI/gk3boot/trial ./loader/entries/gk3-android.conf " ] && [ -z "$(hp error)" ] && [ -z "$(hp notify)" ]'
     chk "misc：记录仍有效、boot_streak=0、migrated 已标为已通知" 'gkd | grep -q "^GK3      valid .*boot_streak=0" && [ "$(unnotified)" = 0 ]'
-    M0=$(md5q "$T/misc.img"); hal 0.5.0 b
+    X0=$(snap "$HE"); M0=$(md5q "$T/misc.img"); hal 0.5.0 b
     chk "下一次开机：只读挂、ESP 与 misc 都不写" 'echo "$OUT" | grep -qx "mounts: ro=1 rw=0" && [ "$(snap "$HE")" = "$X0" ] && [ "$(md5q "$T/misc.img")" = "$M0" ]'
     pi 0
     chk "下一次 OTA（目标 a）：第一级已是 ABI 2 ⇒ RC=0、ESP 一字未改" '[ "$RC" = 0 ] && [ "$(snap "$HE")" = "$X0" ]'
 
-    echo "  旧布局迁移：0.3.0（gk3-misc init）→ OTA → postinstall 迁移 → 开机完成 → 迁移清理"
+    echo "  旧布局迁移：v1.0.0（gk3-misc init）→ OTA → postinstall 迁移 → 开机完成 → 迁移清理"
     rm -rf "$T"; mkdir -p "$T"; sc xo nodir; oldent xo gk3boot-android-a.conf "$V0" a; cp -R "$P/sc-xo/esp" "$HE"; minit
     LCW=$(grep -v '^default ' "$HE/loader/loader.conf")
     pi
@@ -394,7 +394,7 @@ if [ -x "$D" ] && [ -x "$GM" ] && [ -n "${SH:-}" ]; then
     X0=$(snap "$HE"); hal "" b
     chk "新系统经直连条目进来（不经第一级）⇒ HAL 不挂 ESP、不清理" 'echo "$OUT" | grep -qx "mounts: ro=0 rw=0" && [ "$(snap "$HE")" = "$X0" ]'
     hal 0.5.0 b
-    chk "经第一级开机完成 ⇒ ESP 逐项只剩 loader.conf（少了 default 行）、gk3-android.conf、第一级与 $V0 留下的版本目录；内核副本、旧条目、直连条目都没了" '[ "$(tree)" = "./EFI/gk3boot/$V0/gk3boot.efi ./EFI/gk3boot/gk3boot.efi ./loader/entries/gk3-android.conf ./loader/loader.conf " ] && [ "$(cat "$HE/loader/loader.conf")" = "$LCW" ] && [ ! -e "$HE/$MID" ]'
+    chk "经第一级开机完成 ⇒ ESP 逐项只剩 loader.conf（少了 default 行）、gk3-android.conf 与第一级；$V0 的版本目录、内核副本、旧条目、直连条目都没了" '[ "$(tree)" = "./EFI/gk3boot/gk3boot.efi ./loader/entries/gk3-android.conf ./loader/loader.conf " ] && [ "$(cat "$HE/loader/loader.conf")" = "$LCW" ] && [ ! -e "$HE/$MID" ]'
     chk "读写挂一次、error 空；misc 里 boot_streak=0、事件都已通知" 'echo "$OUT" | grep -qx "mounts: ro=1 rw=1" && [ -z "$(hp error)" ] && gkd | grep -q "^GK3      valid .*boot_streak=0" && [ "$(unnotified)" = 0 ]'
     X0=$(snap "$HE"); hal 0.5.0 b
     chk "再开一次：只读挂、零写入" 'echo "$OUT" | grep -qx "mounts: ro=1 rw=0" && [ "$(snap "$HE")" = "$X0" ]'
