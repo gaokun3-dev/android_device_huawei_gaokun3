@@ -213,17 +213,17 @@ printf 'efi /EFI/gk3boot/%s/gk3boot.efi\n' "$V0" > "$P/sc-o1/esp/loader/entries/
 printf 'title      Android (previous loader)\nsort-key   0gk3prev\nefi        /EFI/gk3boot/0.2.9/gk3boot.efi\n' > "$P/sc-o1/esp/loader/entries/gk3prev-android-b.conf"
 printf 'title      Android fastboot / boot menu\nsort-key   0gk3tools\nefi        /EFI/gk3boot/%s/gk3boot.efi\noptions    gk3.action=fastboot\n' "$V0" > "$P/sc-o1/esp/loader/entries/gk3boot-tools.conf"
 LC0=$(md5q "$P/sc-o1/esp/loader/loader.conf"); PR0=$(md5q "$P/sc-o1/esp/loader/entries/gk3prev-android-b.conf"); TL0=$(md5q "$P/sc-o1/esp/loader/entries/gk3boot-tools.conf")
-V00=$(md5q "$P/sc-o1/esp/EFI/gk3boot/$V0/gk3boot.efi")
+V00=$(md5q "$P/sc-o1/esp/EFI/gk3boot/$V0/gk3boot.efi"); A30=$(md5q "$P/sc-o1/esp/loader/entries/gk3boot-android-a+3.conf")
 OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-o1" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
 chk "RC=0、内核副本与直连条目照常同步" '[ "$RC" = 0 ] && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = IMAGE ] && grep -q "androidboot.force_normal_boot=1" "$E/$MID-android-b.conf"'
 chk "第一级 = vendor 的 gk3boot-stage1.efi；gk3-android.conf 是 71 字节的正文" 'same "$STAGE1" "$GD/gk3boot.efi" && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && [ $(($(wc -c < "$E/gk3-android.conf"))) = 71 ]'
 chk "EFI/gk3boot 下只多了第一级：没有新的版本目录、current、trial；$V0/ 原样" '[ "$(gls)" = "$V0 gk3boot.efi " ] && [ "$(md5q "$GD/$V0/gk3boot.efi")" = "$V00" ]'
 chk "gk3boot-android-b.conf 只换 efi 行、删 version 行，其余逐字节" '[ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ]'
-chk "a 的 +3 改写成不带计数的 gk3boot-android-a.conf，原名删除" '[ "$(cat "$E/gk3boot-android-a.conf")" = "$(migrated a)" ] && [ ! -e "$E/gk3boot-android-a+3.conf" ]'
-chk "条目 = gk3-android、a、b、tools、gk3prev（.staged 删除）" '[ "$(gk)" = "gk3-android.conf gk3boot-android-a.conf gk3boot-android-b.conf gk3boot-tools.conf gk3prev-android-b.conf " ]'
+chk "当前槽 a 的旧入口条目（+3）与它的 .staged 一字未改：OTA 中断或不切槽时旧 ROM 照常经它启动" '[ "$(md5q "$E/gk3boot-android-a+3.conf")" = "$A30" ] && [ -f "$E/gk3boot-android-a.conf.staged" ]'
+chk "条目 = gk3-android、a 的 +3 与 .staged、b、tools、gk3prev" '[ "$(gk)" = "gk3-android.conf gk3boot-android-a+3.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-tools.conf gk3prev-android-b.conf " ]'
 chk "gk3prev、gk3boot-tools.conf、loader.conf 一字未改；没有 .new" '[ "$(md5q "$E/gk3prev-android-b.conf")" = "$PR0" ] && [ "$(md5q "$E/gk3boot-tools.conf")" = "$TL0" ] && [ "$(md5q "$P/run/esp/loader/loader.conf")" = "$LC0" ] && noleft'
-chk "改名之前都已 sync：直连条目、第一级、gk3-android.conf、两槽的旧入口条目，共 5 次" '[ "$(synced)" = 5 ]'
-chk "顺序：直连条目、第一级、gk3-android.conf，最后才是两槽的旧入口条目" '[ "$(mvs)" = "loader/entries/$MID-android-b.conf EFI/gk3boot/gk3boot.efi loader/entries/gk3-android.conf loader/entries/gk3boot-android-a.conf loader/entries/gk3boot-android-b.conf " ]'
+chk "改名之前都已 sync：直连条目、第一级、gk3-android.conf、目标槽的旧入口条目，共 4 次" '[ "$(synced)" = 4 ]'
+chk "顺序：直连条目、第一级、gk3-android.conf，最后才是目标槽的旧入口条目" '[ "$(mvs)" = "loader/entries/$MID-android-b.conf EFI/gk3boot/gk3boot.efi loader/entries/gk3-android.conf loader/entries/gk3boot-android-b.conf " ]'
 rm -rf "$P/o1-esp"; cp -R "$P/run/esp" "$P/o1-esp"
 
 echo "  在上一项的结果上再跑一次（同一份 vendor）⇒ 幂等：ESP 一字不变"
@@ -231,13 +231,13 @@ rm -rf "$P/sc-o1/esp"; cp -R "$P/o1-esp" "$P/sc-o1/esp"; N0=$(snap "$P/o1-esp")
 OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-o1" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
 chk "RC=0、ESP 与第一次的结果相同（内核副本照旧重写成同样的内容）、第一级不再写" '[ "$RC" = 0 ] && [ "$(snap "$P/run/esp")" = "$N0" ] && echo "$OUT" | grep -q "already of ABI 2; leaving it"'
 
-echo "  目标槽 b 没有旧入口条目、a 有 ⇒ b 新建"
-sc o2; oldent o2 gk3boot-android-a.conf 0.2.8 a; go o2
-chk "RC=0、b 是新建的四行（options 带 gk3.hint=b gk3.dispatch=1）、a 改写" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ] && [ "$(cat "$E/gk3boot-android-a.conf")" = "$(migrated a)" ]'
+echo "  目标槽 b 没有旧入口条目、a 有 ⇒ b 新建、a 不动"
+sc o2; oldent o2 gk3boot-android-a.conf 0.2.8 a; A0=$(md5q "$P/sc-o2/esp/loader/entries/gk3boot-android-a.conf"); go o2
+chk "RC=0、b 是新建的四行（options 带 gk3.hint=b gk3.dispatch=1）、a 一字未改" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ] && [ "$(md5q "$E/gk3boot-android-a.conf")" = "$A0" ]'
 
-echo "  off 模式 / 从未部署过 gk3boot（没有旧入口条目）⇒ 两槽新建"
+echo "  off 模式 / 从未部署过 gk3boot（没有旧入口条目）⇒ 只新建目标槽 b 的"
 sc o5; go o5
-chk "RC=0、a 与 b 都是新建的、EFI/gk3boot 下只有第一级" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3boot-android-a.conf")" = "$(migrated a)" ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ] && [ "$(gls)" = "gk3boot.efi " ]'
+chk "RC=0、b 是新建的、没有 a 的、EFI/gk3boot 下只有第一级" '[ "$RC" = 0 ] && [ ! -e "$E/gk3boot-android-a.conf" ] && [ "$(cat "$E/gk3boot-android-b.conf")" = "$(migrated b)" ] && [ "$(gls)" = "gk3boot.efi " ]'
 
 echo "  ESP 上已是 ABI 2 的第一级、gk3-android.conf 已在（内容不同、能经第一级启动）⇒ 都不动"
 sc o6; oldent o6 gk3boot-android-b.conf "$V0" b; cp "$STAGE1E" "$P/sc-o6/esp/EFI/gk3boot/gk3boot.efi"
@@ -254,9 +254,9 @@ for c in "${CASES[@]}"; do
     sc o6b; oldent o6b gk3boot-android-b.conf "$V0" b; cp "$P/entry-cases/$name.conf" "$P/sc-o6b/esp/loader/entries/gk3-android.conf"
     go o6b
     if [ "$want" = 1 ]; then
-        chk "${what}（$name）⇒ RC=0、原样、没有 WARNING；其余 4 次改名之前都已 sync" '[ "$RC" = 0 ] && cmp -s "$P/entry-cases/$name.conf" "$E/gk3-android.conf" && ! echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf" && [ "$(synced)" = 4 ]'
+        chk "${what}（$name）⇒ RC=0、原样、没有 WARNING；其余 3 次改名之前都已 sync" '[ "$RC" = 0 ] && cmp -s "$P/entry-cases/$name.conf" "$E/gk3-android.conf" && ! echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf" && [ "$(synced)" = 3 ]'
     else
-        chk "${what}（$name）⇒ RC=0、换成 71 字节的正文、日志有 WARNING；连同它 5 次改名之前都已 sync" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf would not boot Android through the first stage" && [ "$(synced)" = 5 ]'
+        chk "${what}（$name）⇒ RC=0、换成 71 字节的正文、日志有 WARNING；连同它 4 次改名之前都已 sync" '[ "$RC" = 0 ] && [ "$(cat "$E/gk3-android.conf"; echo x)" = "${ANDROID_ENTRY}x" ] && echo "$OUT" | grep -q "WARNING: loader/entries/gk3-android.conf would not boot Android through the first stage" && [ "$(synced)" = 4 ]'
     fi
 done
 
@@ -277,9 +277,9 @@ echo "  gk3-android.conf 写失败 ⇒ 中止，旧条目原样，第一级已�
 GK3_PI_FAIL_MV=/loader/entries/gk3-android.conf go o8
 chk "RC=1、旧条目原样、第一级在" '[ "$RC" = 1 ] && [ "$(md5q "$E/gk3boot-android-b.conf")" = "$B0" ] && [ -f "$E/gk3boot-android-a+3.conf" ] && same "$STAGE1" "$GD/gk3boot.efi" && noleft'
 
-echo "  改写旧条目失败 ⇒ 中止（前面几步都已写好）"
-GK3_PI_FAIL_MV=/loader/entries/gk3boot-android-a.conf go o8
-chk "RC=1、第一级、gk3-android.conf 都在" '[ "$RC" = 1 ] && [ -f "$GD/gk3boot.efi" ] && [ -f "$E/gk3-android.conf" ] && noleft'
+echo "  改写目标槽的旧条目失败 ⇒ 中止（前面几步都已写好），当前槽的旧条目原样"
+GK3_PI_FAIL_MV=/loader/entries/gk3boot-android-b.conf go o8
+chk "RC=1、第一级、gk3-android.conf 都在；b 未改写、a+3 原样" '[ "$RC" = 1 ] && [ -f "$GD/gk3boot.efi" ] && [ -f "$E/gk3-android.conf" ] && [ "$(md5q "$E/gk3boot-android-b.conf")" = "$B0" ] && [ -f "$E/gk3boot-android-a+3.conf" ] && noleft'
 
 echo "  旧布局、vendor 里没有可用的 ABI 2 第一级 ⇒ 同步内核之前就中止，ESP 一字未改"
 for v in none nodir old second nover nomz; do
@@ -323,7 +323,7 @@ chk "rescue-b.conf：借 slot_b 的内核与 dtb、initramfs 不变" 'grep -q "^
 chk "rescue-b.conf：options 按安装器的规则从新 cmdline 派生、标题 / version / sort-key 改好" '[ "$(opt "$MID-rescue-b.conf")" = "$RWANT" ] && grep -q "^title      gaokun3 rescue (slot b kernel)$" "$E/$MID-rescue-b.conf" && grep -q "^version    gaokun3-rescue-b$" "$E/$MID-rescue-b.conf" && grep -q "^sort-key   linux2$" "$E/$MID-rescue-b.conf"'
 chk "rescue.conf（借 slot_a，内核没换）原样不动" '[ "$(opt "$MID-rescue.conf")" = "old loglevel=4 panic=10 gk3.squash=/gaokun3/rescue.squashfs" ] && grep -q "(runs from RAM)" "$E/$MID-rescue.conf"'
 chk "没有留下 .new" 'noleft'
-chk "改名之前都已 sync：直连条目 b、派生的 rescue-b.conf、再改写它的 options，以及迁移写入的 4 个文件（第一级、gk3-android.conf、两槽新建的入口条目），共 7 次" '[ "$(synced)" = 7 ]'
+chk "改名之前都已 sync：直连条目 b、派生的 rescue-b.conf、再改写它的 options，以及迁移写入的 3 个文件（第一级、gk3-android.conf、目标槽新建的入口条目），共 6 次" '[ "$(synced)" = 6 ]'
 
 echo "  两条都在，OTA 到 a ⇒ 只同步 rescue.conf（并把旧标题改成 slot a kernel），rescue-b.conf 不动"
 sc r2; resc r2 "$MID-rescue.conf" a "gaokun3 rescue (runs from RAM)" "old gk3.squash=/gaokun3/rescue.squashfs"
@@ -331,14 +331,14 @@ resc r2 "$MID-rescue-b.conf" b "gaokun3 rescue (slot b kernel)" "oldb gk3.squash
 gor r2 0
 chk "RC=0、rescue.conf 的 options = 安装器规则、标题改成 slot a kernel" '[ "$RC" = 0 ] && [ "$(opt "$MID-rescue.conf")" = "$RWANT" ] && grep -q "^title      gaokun3 rescue (slot a kernel)$" "$E/$MID-rescue.conf"'
 chk "rescue-b.conf 不动、直连条目 a 照常同步" '[ "$(opt "$MID-rescue-b.conf")" = "oldb gk3.squash=/gaokun3/rescue.squashfs" ] && [ "$(opt "$MID-android-a.conf")" = "$RCL androidboot.slot_suffix=_a" ]'
-chk "改名之前都已 sync：直连条目 a、rescue.conf，以及迁移写入的 4 个文件，共 6 次" '[ "$(synced)" = 6 ]'
+chk "改名之前都已 sync：直连条目 a、rescue.conf，以及迁移写入的 3 个文件，共 5 次" '[ "$(synced)" = 5 ]'
 
 echo "  两条都在，OTA 到 b ⇒ 同步 rescue-b.conf，不再派生第二份"
 sc r3; resc r3 "$MID-rescue.conf" a "gaokun3 rescue (slot a kernel)" "olda gk3.squash=/gaokun3/rescue.squashfs"
 resc r3 "$MID-rescue-b.conf" b "gaokun3 rescue (slot b kernel)" "oldb gk3.squash=/gaokun3/rescue.squashfs"
 gor r3 1
 chk "rescue-b.conf 同步、rescue.conf 不动、条目数不变" '[ "$RC" = 0 ] && [ "$(opt "$MID-rescue-b.conf")" = "$RWANT" ] && [ "$(opt "$MID-rescue.conf")" = "olda gk3.squash=/gaokun3/rescue.squashfs" ] && [ "$(ls "$E" | grep -c rescue)" = 2 ]'
-chk "改名之前都已 sync：直连条目 b、rescue-b.conf，以及迁移写入的 4 个文件，共 6 次" '[ "$(synced)" = 6 ]'
+chk "改名之前都已 sync：直连条目 b、rescue-b.conf，以及迁移写入的 3 个文件，共 5 次" '[ "$(synced)" = 5 ]'
 
 echo "  不是安装器写的（手写的、没有 gk3.squash=/gaokun3/rescue.squashfs）⇒ 不碰、不派生"
 sc r4; resc r4 "$MID-rescue.conf" a "my rescue" "console=tty0 gk3.squash=/my/own.squashfs"

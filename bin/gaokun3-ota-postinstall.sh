@@ -330,15 +330,18 @@ old_entry() {
     fi
 }
 
-# ── 旧布局：改写两槽的旧入口条目（必须在第一级与gk3-android.conf都写好之后）──
+# ── 旧布局：改写目标槽的旧入口条目（必须在第一级与gk3-android.conf都写好之后）──
 # 有旧入口条目gk3boot-android-<x>.conf或gk3boot-android-<x>+N[-M].conf时，以不带计数的那份为原件（没有就取任一份），
 # 只把efi行换成第一级、删去version行，其余各行（title、sort-key、options）逐字节保留，写成不带计数的
-# gk3boot-android-<x>.conf，再删除该槽其余带计数的文件名。options里的gk3.hint、gk3.dispatch第一级与第二级照样认。
+# gk3boot-android-<x>.conf，再删除该槽其余带计数的文件名与.staged。options里的gk3.hint、gk3.dispatch第一级与第二级照样认。
 # 去掉计数：用完计数的条目systemd-boot会排到最后，default改为命中直连条目，第一级就不运行了；新HAL也不再祝福条目。
-# 某槽没有旧入口条目时（persist.vendor.gaokun3.gk3boot=off，或旧ROM从未部署过gk3boot）新建，否则下一次OTA之后
-# systemd-boot仍按default经直连条目启动旧槽，更新被静默撤销。最后删除.staged；gk3prev与gk3boot-tools.conf不动。
+# 目标槽没有旧入口条目时（persist.vendor.gaokun3.gk3boot=off，或旧ROM从未部署过gk3boot）新建，否则这次OTA之后
+# systemd-boot仍按default经直连条目启动旧槽，更新被静默撤销。
+# 只改目标槽：update_engine切槽（旧ROM的HAL把loader.conf的default改成目标槽）之前，default命中的是当前槽的旧入口条目。
+# 当前槽的boot镜像没有second段，改指第一级的话，这次OTA中断、失败或不切槽时第一级会拒绝它；留着它，旧ROM照常启动。
+# 当前槽的旧入口条目、gk3prev与gk3boot-tools.conf不动，迁移清理时由HAL删除。
 old_rewrite() {
-    for _x in a b; do
+    for _x in "$SUFFIX"; do
         _base="$ENTDIR/gk3boot-android-$_x.conf"
         _orig=""
         if [ -f "$_base" ]; then
@@ -366,14 +369,10 @@ old_rewrite() {
             if [ -n "$_orig" ]; then log "old entry ${_orig##*/} -> ${_base##*/} (efi points to the first stage; boot counter and version line removed)"
             else log "created ${_base##*/} (efi points to the first stage)"; fi
         fi
-        for _e in "$ENTDIR/gk3boot-android-$_x"+*.conf; do
+        for _e in "$ENTDIR/gk3boot-android-$_x"+*.conf "$ENTDIR/gk3boot-android-$_x.conf.staged"; do
             [ -f "$_e" ] || continue
             rm -f "$_e" || fail "removing ${_e##*/} failed"
         done
-    done
-    for _e in "$ENTDIR"/gk3boot-android-*.conf.staged; do
-        [ -f "$_e" ] || continue
-        rm -f "$_e" || fail "removing ${_e##*/} failed"
     done
 }
 
@@ -382,7 +381,7 @@ if [ "$LAYOUT" = old ]; then
     stage1
     old_entry
     old_rewrite
-    log "migrated to the two-stage gk3boot: the old entries point to the first stage; the HAL cleans up the old layout once the new system finishes booting"
+    log "migrated to the two-stage gk3boot: the old entry of _$SUFFIX points to the first stage; the HAL cleans up the old layout once the new system finishes booting"
 else
     stage1
 fi
