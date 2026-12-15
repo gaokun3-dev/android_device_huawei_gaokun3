@@ -656,13 +656,16 @@ endif
 ifneq ($(shell grep -qaF androidboot.force_normal_boot $(GAOKUN3_GK3BOOT_EFI) && echo yes),yes)
 $(error $(GAOKUN3_GK3BOOT_EFI) predates recovery-as-boot (no androidboot.force_normal_boot): see prebuilt-gk3boot/README.md)
 endif
-# second段里的第二级：第一级只加载带"gk3boot-second s1abi=2 "标记的（gk3_s2img_check）；第一级要是ABI 2的
-# （postinstall按标记"gk3boot-stage1 <版本> s1abi=2"判断ESP上的那一份要不要换），否则停止构建。
-ifneq ($(shell grep -qaF 'gk3boot-second s1abi=2 ' $(GAOKUN3_GK3BOOT_EFI) && echo yes),yes)
-$(error $(GAOKUN3_GK3BOOT_EFI) is not a second stage for the first stage ABI 2 (no gk3boot-second s1abi=2 marker): see prebuilt-gk3boot/README.md)
+# second段里的第二级：第一级只加载带"gk3boot-second s1abi=2 <版本>"标记的（gk3_s2img_check）；第一级要是ABI 2的
+# （postinstall按标记"gk3boot-stage1 <版本> s1abi=2"判断ESP上的那一份要不要换）。两者的标记都要是锁定的那一版，且
+# 只有一个（libgk3core里检查second段用的、不带版本串的标记不算），否则停止构建。
+GAOKUN3_GK3BOOT_S2MARK := $(shell LC_ALL=C grep -aoE 'gk3boot-second s1abi=[0-9]+ [A-Za-z0-9._+-]+' $(GAOKUN3_GK3BOOT_EFI) | sort -u)
+ifneq ($(GAOKUN3_GK3BOOT_S2MARK),gk3boot-second s1abi=2 $(GAOKUN3_GK3BOOT_LOCK_VER))
+$(error $(GAOKUN3_GK3BOOT_EFI) is not the second stage $(GAOKUN3_GK3BOOT_LOCK_VER) for the first stage ABI 2 (marker: '$(GAOKUN3_GK3BOOT_S2MARK)'): see prebuilt-gk3boot/README.md)
 endif
-ifneq ($(shell LC_ALL=C grep -qaE 'gk3boot-stage1 [A-Za-z0-9._+-]+ s1abi=2' $(GAOKUN3_GK3BOOT_S1) && echo yes),yes)
-$(error $(GAOKUN3_GK3BOOT_S1) is not a gk3boot first stage of ABI 2: run vendor/gaokun3-patches/scripts/prepare-tree.sh)
+GAOKUN3_GK3BOOT_S1MARK := $(shell LC_ALL=C grep -aoE 'gk3boot-stage1 [A-Za-z0-9._+-]+ s1abi=[0-9]+' $(GAOKUN3_GK3BOOT_S1) | sort -u)
+ifneq ($(GAOKUN3_GK3BOOT_S1MARK),gk3boot-stage1 $(GAOKUN3_GK3BOOT_LOCK_VER) s1abi=2)
+$(error $(GAOKUN3_GK3BOOT_S1) is not the gk3boot first stage $(GAOKUN3_GK3BOOT_LOCK_VER) of ABI 2 (marker: '$(GAOKUN3_GK3BOOT_S1MARK)'): run vendor/gaokun3-patches/scripts/prepare-tree.sh)
 endif
 PRODUCT_COPY_FILES += \
     $(GAOKUN3_GK3BOOT_EFI):2ndbootloader \
