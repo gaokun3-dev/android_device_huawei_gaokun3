@@ -34,8 +34,6 @@
     <string name="boot_entry_channel_desc">关于启动流程异常的通知</string>
     <string name="boot_entry_fallback_title">系统更新失败</string>
     <string name="boot_entry_fallback_text">上一次进行系统更新后，新版本系统未能正常启动，已自动退回旧版本。请向开发者反馈此情况。</string>
-    <string name="boot_entry_bypassed_title">本次开机未经由默认启动条目</string>
-    <string name="boot_entry_bypassed_text">如果此通知反复出现，请向开发者反馈。</string>
     <!-- 设置 → 显示 → 防误触模式 -->
     <string name="touch_mode_title">防误触模式</string>
     <string name="touch_mode_summary">减少在使用M-Pencil书写等场景下的手掌误触</string>

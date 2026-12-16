@@ -45,8 +45,6 @@
     <string name="boot_entry_channel_desc">Notifications about startup issues</string>
     <string name="boot_entry_fallback_title">System update failed</string>
     <string name="boot_entry_fallback_text">After the last system update, the new version failed to start, and the previous version was restored automatically. Please report this to the developers.</string>
-    <string name="boot_entry_bypassed_title">This startup did not use the default boot entry</string>
-    <string name="boot_entry_bypassed_text">If this notification keeps appearing, please report it to the developers.</string>
     <!-- Settings > Display > Accidental touch protection -->
     <string name="touch_mode_title">Accidental touch protection</string>
     <string name="touch_mode_summary">Reduce accidental palm touches, for example when writing with the M-Pencil</string>
