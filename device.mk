@@ -306,10 +306,6 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += \
 # 不再需要ro.bootanim.set_orientation_*：开机动画按上报的模式确定画面尺寸（cmds/bootanimation/BootAnimation.cpp，
 # readyToRun()），WindowManager的初始旋转随之为0，外接显示器上的开机动画也不再横躺。
 
-# 强制minigbm分配线性缓冲（关闭UBWC压缩，兼容SwiftShader排障回退）。
-PRODUCT_VENDOR_PROPERTIES += \
-    vendor.minigbm.debug=nocompression
-
 # 指定msm的KMS主节点：simpledrm先占card0后被msm替代，msm实际位于card1；
 # 不指定时drm_hwcomposer默认扫描card0并进入无头模式。主线驱动名为msm，走generic后端（非SdmBackend）。
 PRODUCT_VENDOR_PROPERTIES += \
