@@ -25,7 +25,9 @@
     </attachedDevices>
     <defaultOutputDevice>Speaker</defaultOutputDevice>
     <mixPorts>
-        <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY">
+        <!-- FAST：AIDL HAL只对FAST输出以SCHED_FIFO 3运行写入线程（Stream.cpp setWorkerThreadPriority）。
+             扬声器为拉取模式、ALSA只有两个period，写入线程按普通调度运行时，CPU满载下会欠载。 -->
+        <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY AUDIO_OUTPUT_FLAG_FAST">
             <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                      samplingRates="8000 11025 16000 32000 44100 48000"
                      channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>

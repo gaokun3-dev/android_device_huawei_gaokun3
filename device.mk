@@ -174,9 +174,14 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.out_latency_ms=5
 
 # 播放方向ALSA缓冲为3个period（3×240帧=15ms），录音保持默认4个，由crdroid-patches:patches/hardware-interfaces/0011读取。
-# 不可减至2个：DSP缺数据时扣留最后一个period且不报XRUN，会导致可听断音；若遇断音可先调回4。
+# 写入模式的流图不可减至2个：DSP缺数据时扣留最后一个period且不报XRUN，会导致可听断音；若遇断音可先调回4
+# （扬声器另由out_period_count.0.1设定，调整全局值对它无效）。
+# 扬声器（hw:0,1）的流图为拉取模式（audio/tplg-speaker-pull-mode.py），按crdroid-patches:patches/hardware-interfaces/0017
+# 单独设为2个period（2×240帧=10ms）：DSP每1 ms自行读取，欠载时ALSA报XRUN。拉取模式另需内核
+# linux-patches:patches/audio/0015–0018，以及primary output的AUDIO_OUTPUT_FLAG_FAST（HAL据此以SCHED_FIFO运行写入线程）。
 PRODUCT_VENDOR_PROPERTIES += \
-    ro.vendor.audio.primary.out_period_count=3
+    ro.vendor.audio.primary.out_period_count=3 \
+    ro.vendor.audio.primary.out_period_count.0.1=2
 
 # 扬声器低音处理钩子（speakerfx/README.md）：经crdroid-patches:patches/hardware-interfaces/0009在写入ALSA前调用，
 # 覆盖无法挂载会话音效的FAST轨；仅在扬声器增强开启且未使用Histen时生效。

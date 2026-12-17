@@ -3,7 +3,7 @@
 
 Rewrites the gaokun3 audio topology in place: the capabilities of "MultiMedia4 Capture"
 (hw:0,3) go from channels_max 2 to 4, one byte. The topology this machine uses is the
-ThinkPad X13s one, byte for byte; two versions are known:
+ThinkPad X13s one, byte for byte; these versions are known:
 
 - linux-firmware 466e500d (first in release 20261124),
   qcom/sc8280xp/LENOVO/21BX/audioreach-tplg.bin = audioreach-topology d6bb205
@@ -11,6 +11,9 @@ ThinkPad X13s one, byte for byte; two versions are known:
   MultiMedia6 -> DISPLAY_PORT_RX_1) that DisplayPort audio needs.
 - audioreach-topology fe7d4c4, prebuilt/qcom/sc8280xp/LENOVO/21BX/audioreach-tplg.bin,
   without DisplayPort graphs.
+
+The 466e500d topology after audio/tplg-speaker-pull-mode.py (speaker in pull mode) is known
+too: the two scripts change different bytes and run in either order.
 
 In the source the byte is the max-channels argument of STREAM_SG_PCM_ADD for
 FRONTEND_DAI_MULTIMEDIA4, i.e. channels_max of SectionPCMCapabilities."MultiMedia4 Capture".
@@ -30,6 +33,9 @@ KNOWN = (
     ("ee911c748deadc0191af50074b26ad177c8a2e78ff00e9578504b71d5d27b08a",
      "8f5f040b181eab482576b8c48c2bd5d55d8c9b4dfc364bc7f067fc07e3e10765",
      19056, "audioreach-topology fe7d4c4, without DisplayPort"),
+    ("72552a5cba7034efb67ddd44f222f02caf2a169b183daa2b6c8562e9ef1b5b50",
+     "8dc7d888fcaa3294c9e34376e3d55f1b5fc3f4f314aab5fccb05885ac62be103",
+     26392, "linux-firmware 466e500d, with DisplayPort, speaker in pull mode"),
 )
 
 
