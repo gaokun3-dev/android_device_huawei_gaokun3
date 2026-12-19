@@ -1,14 +1,14 @@
 /*
- * 启动选项页：默认系统、重启到其他系统、重启到引导菜单、重启到Fastboot。
+ * 启动选项页：默认系统、重启到其他系统，以及其他重启选项（重启到引导菜单、重启到Recovery、重启到Fastboot）。
  *
- * 按boot_control HAL（boot_control/Bli.cpp）导出的vendor.gaokun3.bootentry.*属性决定显示哪些项（协议见Bli.cpp
- * 文件头）：
- * - bli：外层启动管理器支持Boot Loader Interface（导出了LoaderEntrySelected）；为0时只可能显示"重启到Fastboot"。
+ * 按boot_control HAL（boot_control/Bli.cpp、Gk3Boot.cpp）导出的vendor.gaokun3.bootentry.*属性决定显示哪些项：
+ * - bli：外层启动管理器支持Boot Loader Interface（导出了LoaderEntrySelected）；为0时只可能显示Recovery与Fastboot。
  * - self：这次启动的条目ID；android：迁移清理删掉了self所指的条目时gk3-android.conf的ID。两者都算Android。
  * - entries、entry.<i>：外层菜单里的条目ID（LoaderEntries，原顺序）。
  * - menu_ok、oneshot_ok、default_ok：外层支持"下次开机显示菜单"、"只启动一次"、"默认项"。
  * - default、default_index：当前的LoaderEntryDefault与它在entry.<i>里的序号（不在为-1）；default为空时默认项由
  *   外层自己的配置决定。
+ * - recovery：gk3boot开启了BCB分派，"重启到Recovery"可用（重启时写BCB boot-recovery，由第二级进Recovery）。
  * - executor：第二级带执行端，"重启到Fastboot"可用（重启时写BCB bootonce-bootloader，由第二级进执行端）。
  *
  * 请求（menu、oneshot_<i>、default_<i>、default_android、default_clear）：本应用属于system_app（coredomain），
@@ -109,9 +109,18 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
         return false;
     }
 
+    /** 是否支持重启到Recovery：优先读HAL导出的recovery属性，旧版HAL未导出时回落至executor。 */
+    static boolean recoveryAvailable() {
+        String r = prop("recovery");
+        if (!TextUtils.isEmpty(r)) {
+            return "1".equals(r);
+        }
+        return on("executor");
+    }
+
     /** 是否存在任意可用项（供BootEntryNotifier决定是否启用本页）。 */
     static boolean anyAvailable() {
-        if (on("executor")) {
+        if (on("executor") || recoveryAvailable()) {
             return true;
         }
         if (!on("bli")) {
@@ -157,7 +166,7 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
     }
 
     private static void rebootNow(Context app, String reason) {
-        // 本应用使用平台签名（Android.bp中certificate: "platform"），具备signature级的REBOOT权限。
+        // 本应用使用平台签名（Android.bp中certificate: "platform"），具备signature级的REBOOT与RECOVERY权限。
         PowerManager pm = app.getSystemService(PowerManager.class);
         if (pm == null) {
             Log.e(TAG, "reboot(" + reason + "): PowerManager unavailable");
@@ -168,7 +177,13 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
         }
         try {
             Log.i(TAG, "reboot(" + reason + ")");
-            pm.reboot(reason);
+            if ("recovery".equals(reason)) {
+                // 普通reboot("recovery")会落入ShutdownThread的恢复出厂弹窗；改用crDroid提供的rebootCustom
+                // 走SystemUI关机界面显示“重新启动到恢复模式”，底层仍写入BCB boot-recovery。
+                pm.rebootCustom(reason);
+            } else {
+                pm.reboot(reason);
+            }
         } catch (RuntimeException e) {
             Log.e(TAG, "reboot(" + reason + ") failed", e);
             sBusy = false;
@@ -263,7 +278,9 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
 
         private ListPreference mDefault;
         private PreferenceCategory mOneShot;
+        private PreferenceCategory mOtherReboots;
         private Preference mMenu;
+        private Preference mRecovery;
         private Preference mFastboot;
         private Preference mNone;
         private AlertDialog mDialog;
@@ -273,7 +290,9 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
             setPreferencesFromResource(R.xml.boot_options_prefs, rootKey);
             mDefault = findPreference("boot_default");
             mOneShot = findPreference("boot_oneshot");
+            mOtherReboots = findPreference("boot_other_reboots");
             mMenu = findPreference("boot_to_menu");
+            mRecovery = findPreference("boot_to_recovery");
             mFastboot = findPreference("boot_to_fastboot");
             mNone = findPreference("boot_options_none");
 
@@ -293,6 +312,14 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
                 }
                 confirm(getString(R.string.boot_options_menu_confirm),
                         () -> startRequest(requireContext(), "menu", true));
+                return true;
+            });
+            mRecovery.setOnPreferenceClickListener(p -> {
+                if (sBusy || !isAdded()) {
+                    return true;
+                }
+                confirm(getString(R.string.boot_options_recovery_confirm),
+                        () -> startReboot(requireContext(), "recovery"));
                 return true;
             });
             mFastboot.setOnPreferenceClickListener(p -> {
@@ -441,10 +468,15 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
             boolean showMenu = bli && on("menu_ok");
             mMenu.setVisible(showMenu);
             mMenu.setEnabled(enabled);
+            boolean showRecovery = recoveryAvailable();
+            mRecovery.setVisible(showRecovery);
+            mRecovery.setEnabled(enabled);
             boolean showFastboot = on("executor");
             mFastboot.setVisible(showFastboot);
             mFastboot.setEnabled(enabled);
-            mNone.setVisible(!showDefault && mOneShot.getPreferenceCount() == 0 && !showMenu && !showFastboot);
+            boolean showOtherReboots = showMenu || showRecovery || showFastboot;
+            mOtherReboots.setVisible(showOtherReboots);
+            mNone.setVisible(!showDefault && mOneShot.getPreferenceCount() == 0 && !showOtherReboots);
         }
 
         private void confirm(String message, Runnable yes) {

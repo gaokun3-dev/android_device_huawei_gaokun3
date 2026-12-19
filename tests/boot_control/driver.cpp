@@ -278,7 +278,7 @@ int main(int argc, char** argv) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             printf("ack=%s\n", android::base::GetProperty("vendor.gaokun3.bootentry.ack", "<none>").c_str());
         }
-        for (const char* k : {"version", "stage1", "event", "notify", "streak", "executor", "error", "done",
+        for (const char* k : {"version", "stage1", "event", "notify", "streak", "recovery", "executor", "error", "done",
                               "via", "mode", "bypassed", "windows", "default_pending", "menu"})
             printf("bootentry.%s=%s\n", k,
                    android::base::GetProperty(std::string("vendor.gaokun3.bootentry.") + k, "<unset>").c_str());

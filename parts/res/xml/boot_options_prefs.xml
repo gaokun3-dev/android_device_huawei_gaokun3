@@ -9,14 +9,22 @@
     <PreferenceCategory
         android:key="boot_oneshot"
         android:title="@string/boot_options_oneshot_category" />
-    <Preference
-        android:key="boot_to_menu"
-        android:title="@string/boot_options_menu_title"
-        android:summary="@string/boot_options_menu_summary" />
-    <Preference
-        android:key="boot_to_fastboot"
-        android:title="@string/boot_options_fastboot_title"
-        android:summary="@string/boot_options_fastboot_summary" />
+    <PreferenceCategory
+        android:key="boot_other_reboots"
+        android:title="@string/boot_options_other_reboots_category">
+        <Preference
+            android:key="boot_to_menu"
+            android:title="@string/boot_options_menu_title"
+            android:summary="@string/boot_options_menu_summary" />
+        <Preference
+            android:key="boot_to_recovery"
+            android:title="@string/boot_options_recovery_title"
+            android:summary="@string/boot_options_recovery_summary" />
+        <Preference
+            android:key="boot_to_fastboot"
+            android:title="@string/boot_options_fastboot_title"
+            android:summary="@string/boot_options_fastboot_summary" />
+    </PreferenceCategory>
     <Preference
         android:key="boot_options_none"
         android:title="@string/boot_options_none"

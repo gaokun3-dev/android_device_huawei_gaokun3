@@ -21,7 +21,7 @@
 #   无记录时退回 cmdline 的 event、不建记录；以后格式的记录不写；misc 读不了、ESP 挂不上时记 error。
 # - 经第一级的正常开机（新布局）只读挂一次 ESP，对 ESP、misc 与启动管理器变量零写入；不经第一级（ro.boot.gk3boot.s1
 #   为空）时不挂 ESP。
-# - executor 属性（ro.boot.gk3boot.dispatch=1 且 ro.boot.gk3boot.executor=1 时为 1，与 ESP 上的文件无关）、version、stage1。
+# - recovery（ro.boot.gk3boot.dispatch=1 时为 1）、executor 属性（ro.boot.gk3boot.dispatch=1 且 ro.boot.gk3boot.executor=1 时为 1，与 ESP 上的文件无关）、version、stage1。
 # - 从旧布局迁移之后的清理：只看是否经第一级启动、gk3-android.conf 能否经第一级启动，与 GK3 记录无关（记录无效、misc
 #   读不了照样清理）。loader.conf 里我们的 default 行先改成 default gk3-android.conf、删完条目与副本再删去，其余字节始终
 #   不变（中途断电的两个位置都测）；旧条目、直连条目（linux 行改过的保留）、
@@ -204,20 +204,20 @@ fresh; rec 2 fallback
 export GK3T_NOMOUNT=1; boot $S1 a; unset GK3T_NOMOUNT
 chk "error 提到 ESP、notify=fallback、misc 里 streak=0" 'echo "$(p error)" | grep -q "cannot mount ESP" && [ "$(p notify)" = fallback ] && "$D" dump "$T/misc.img" | grep -q "valid streak=0"'
 
-echo "═ executor：ro.boot.gk3boot.dispatch=1 且 ro.boot.gk3boot.executor=1 ⇒ 1；缺一个或值不是 1 ⇒ 0；ESP 上的文件不算"
+echo "═ recovery 与 executor：recovery 只看 dispatch=1；executor 另需 executor=1；ESP 上的文件不算"
 fresh; leftover; rec 0
 boot $S1 a ro.boot.gk3boot.dispatch=1 ro.boot.gk3boot.executor=1
-chk "两个都是 1 ⇒ 1" '[ "$(p executor)" = 1 ]'
+chk "两个都是 1 ⇒ recovery=1、executor=1" '[ "$(p recovery)" = 1 ] && [ "$(p executor)" = 1 ]'
 boot $S1 a ro.boot.gk3boot.dispatch=1
-chk "第二级不带执行端（没有 executor）⇒ 0：ESP 上旧版本目录里的 fastboot.img 不算" '[ "$(p executor)" = 0 ] && [ -f "$GD/$V1/fastboot.img" ]'
+chk "第二级不带执行端（没有 executor）⇒ recovery=1、executor=0：ESP 上旧版本目录里的 fastboot.img 不算" '[ "$(p recovery)" = 1 ] && [ "$(p executor)" = 0 ] && [ -f "$GD/$V1/fastboot.img" ]'
 boot $S1 a ro.boot.gk3boot.executor=1
-chk "分派开关未开启（没有 dispatch）⇒ 0" '[ "$(p executor)" = 0 ]'
-for kv in "dispatch=1 executor=0" "dispatch=0 executor=1" "dispatch=1 executor=yes" "dispatch=true executor=1"; do
+chk "分派开关未开启（没有 dispatch）⇒ recovery=0、executor=0" '[ "$(p recovery)" = 0 ] && [ "$(p executor)" = 0 ]'
+for kv in "dispatch=1 executor=0 1" "dispatch=0 executor=1 0" "dispatch=1 executor=yes 1" "dispatch=true executor=1 0"; do
     set -- $kv; boot $S1 a "ro.boot.gk3boot.$1" "ro.boot.gk3boot.$2" >/dev/null
-    chk "$1、$2 ⇒ 0" '[ "$(p executor)" = 0 ]'
+    chk "$1、$2 ⇒ recovery=$3、executor=0" '[ "$(p recovery)" = "'"$3"'" ] && [ "$(p executor)" = 0 ]'
 done
 boot "" a ro.boot.gk3boot.dispatch=1 ro.boot.gk3boot.executor=1
-chk "不经第一级时同样只看这两个属性 ⇒ 1" '[ "$(p executor)" = 1 ]'
+chk "不经第一级时同样只看这两个属性 ⇒ recovery=1、executor=1" '[ "$(p recovery)" = 1 ] && [ "$(p executor)" = 1 ]'
 
 echo "═ 导出 version（ro.boot.bootloader 去掉 gk3boot-）与 stage1；via/mode/bypassed/windows/default_pending/menu 不再导出"
 boot $S1 a ro.boot.bootloader=gk3boot-0.5.0-rc1
@@ -589,7 +589,7 @@ chk "LoaderFeatures=0x2 ⇒ menu_ok=1 oneshot_ok=0 default_ok=0；ID 不分大�
 echo "═ 开机完成后 HAL 的属性齐全（done 最后写）"
 bfresh 7fff; printf 'ro.boot.gk3boot.s1=%s\nro.boot.slot_suffix=_b\nro.boot.bootloader=gk3boot-%s\nro.boot.gk3boot.dispatch=1\nro.boot.gk3boot.executor=1\n' "$S1" "$S1" > "$T/props"
 OUT=$(GK3T_PROPS="$T/props" "$D" run 2>"$T/log")
-chk "bli、self、entries、version、stage1、executor、streak、error、done 都有值" '[ "$(p bli)" = 1 ] && [ "$(p self)" = gk3-android ] && [ "$(p entries)" = 3 ] && [ "$(p version)" = "$S1" ] && [ "$(p stage1)" = "$S1" ] && [ "$(p executor)" = 1 ] && [ "$(p streak)" = 0 ] && [ -z "$(p error)" ] && [ -n "$(p done)" ]'
+chk "bli、self、entries、version、stage1、recovery、executor、streak、error、done 都有值" '[ "$(p bli)" = 1 ] && [ "$(p self)" = gk3-android ] && [ "$(p entries)" = 3 ] && [ "$(p version)" = "$S1" ] && [ "$(p stage1)" = "$S1" ] && [ "$(p recovery)" = 1 ] && [ "$(p executor)" = 1 ] && [ "$(p streak)" = 0 ] && [ -z "$(p error)" ] && [ -n "$(p done)" ]'
 
 echo "═ rc：35 个请求值逐一按字面值转写并置 ring；on shutdown 调 --gk3-shutdown"
 RCF=$BC/android.hardware.boot-service.gaokun3.rc

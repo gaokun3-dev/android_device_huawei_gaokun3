@@ -10,9 +10,13 @@
     <string name="boot_options_default_loader">由启动管理器决定</string>
     <string name="boot_options_default_missing">%1$s（未找到该项）</string>
     <string name="boot_options_default_saved">已保存，下次开机生效。</string>
+    <string name="boot_options_other_reboots_category">其他重启选项</string>
     <string name="boot_options_menu_title">重启到引导菜单</string>
     <string name="boot_options_menu_summary">开机时显示引导菜单，手动选择要启动的系统</string>
     <string name="boot_options_menu_confirm">现在重启到引导菜单？</string>
+    <string name="boot_options_recovery_title">重启到Recovery</string>
+    <string name="boot_options_recovery_summary">进入Android Recovery，执行侧载更新或清除数据</string>
+    <string name="boot_options_recovery_confirm">现在重启到Recovery？</string>
     <string name="boot_options_fastboot_title">重启到Fastboot</string>
     <string name="boot_options_fastboot_summary">连接电脑后使用Fastboot刷写分区</string>
     <string name="boot_options_fastboot_confirm">现在重启到Fastboot？</string>

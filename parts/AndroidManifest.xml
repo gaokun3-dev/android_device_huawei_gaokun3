@@ -17,8 +17,10 @@
     <!-- 开机启动后台服务并发送状态通知；system UID默认豁免POST_NOTIFICATIONS检查，此处仍显式声明。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 启动选项的“重启到其他系统”“重启到引导菜单”与“重启到Fastboot”调用PowerManager.reboot；REBOOT为signature权限，由平台签名授予。 -->
+    <!-- 启动选项的“重启到其他系统”“重启到引导菜单”“重启到Recovery”与“重启到Fastboot”调用PowerManager重启；
+         REBOOT与RECOVERY均为signature级权限，由平台签名授予。 -->
     <uses-permission android:name="android.permission.REBOOT" />
+    <uses-permission android:name="android.permission.RECOVERY" />
     <!-- LidBehaviorDefault写入Settings.Global.LID_BEHAVIOR；GoogleAppSpoofDefault写入crDroid游戏伪装配置（Settings.Secure）。 -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <!-- 平行视界：读取并设置兼容框架的按应用覆盖，切换后结束该应用的进程（KILL_UID）。
@@ -347,7 +349,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- 启动选项：注入“系统”页，提供默认系统、重启到其他系统、重启到引导菜单与重启到Fastboot。
+        <!-- 启动选项：注入“系统”页，提供默认系统、重启到其他系统，以及引导菜单、Recovery与Fastboot等其他重启选项。
              默认enabled="false"，仅当HAL报告存在可用项（BootOptionsActivity.anyAvailable）时由BootEntryNotifier启用。 -->
         <activity
             android:name="com.huawei.gaokun3.parts.BootOptionsActivity"

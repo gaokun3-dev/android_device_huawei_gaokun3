@@ -730,6 +730,7 @@ void Worker() {
     Out("event", event);
     Out("notify", android::base::Join(notify, ","));
     Out("streak", rec.streak < 0 ? "" : std::to_string(rec.streak));
+    Out("recovery", dispatch ? "1" : "0");
     Out("executor", dispatch && GetProperty("ro.boot.gk3boot.executor", "") == "1" ? "1" : "0");
     Out("error", err);
     Out("done", std::to_string(time(nullptr)) + "-" + std::to_string(getpid()));

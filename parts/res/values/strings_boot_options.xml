@@ -11,9 +11,13 @@
     <string name="boot_options_default_loader">Decided by the boot manager</string>
     <string name="boot_options_default_missing">%1$s (not found)</string>
     <string name="boot_options_default_saved">Saved. Takes effect at the next startup.</string>
+    <string name="boot_options_other_reboots_category">Other restart options</string>
     <string name="boot_options_menu_title">Restart to boot menu</string>
     <string name="boot_options_menu_summary">Show the boot menu at startup to choose a system</string>
     <string name="boot_options_menu_confirm">Restart to the boot menu now?</string>
+    <string name="boot_options_recovery_title">Restart to Recovery</string>
+    <string name="boot_options_recovery_summary">Enter Android Recovery to sideload updates or wipe data</string>
+    <string name="boot_options_recovery_confirm">Restart to Recovery now?</string>
     <string name="boot_options_fastboot_title">Restart to Fastboot</string>
     <string name="boot_options_fastboot_summary">Flash partitions with fastboot from a connected computer</string>
     <string name="boot_options_fastboot_confirm">Restart to Fastboot now?</string>
