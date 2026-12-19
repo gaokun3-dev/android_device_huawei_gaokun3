@@ -3,7 +3,7 @@
     <string name="boot_options_title">启动选项</string>
     <string name="boot_options_summary">默认系统、重启到其他系统</string>
     <string name="boot_options_oneshot_category">重启到其他系统</string>
-    <string name="boot_options_oneshot_confirm">现在重启到 %1$s？</string>
+    <string name="boot_options_oneshot_confirm">现在重启到%1$s？</string>
     <string name="boot_options_default_title">默认系统</string>
     <string name="boot_options_os_android">Android</string>
     <string name="boot_options_os_windows">Windows</string>

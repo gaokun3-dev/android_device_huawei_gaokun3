@@ -17,7 +17,7 @@
     <!-- 开机启动后台服务并发送状态通知；system UID默认豁免POST_NOTIFICATIONS检查，此处仍显式声明。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 启动选项的“重启到Windows”与“重启到引导菜单”调用PowerManager.reboot；REBOOT为signature权限，由平台签名授予。 -->
+    <!-- 启动选项的“重启到其他系统”“重启到引导菜单”与“重启到Fastboot”调用PowerManager.reboot；REBOOT为signature权限，由平台签名授予。 -->
     <uses-permission android:name="android.permission.REBOOT" />
     <!-- LidBehaviorDefault写入Settings.Global.LID_BEHAVIOR；GoogleAppSpoofDefault写入crDroid游戏伪装配置（Settings.Secure）。 -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
@@ -321,7 +321,7 @@
             android:exported="false" />
 
         <!-- 统一启动入口通知：开机后读取boot_control HAL设置的vendor.gaokun3.bootentry.*，
-             处理回退、绕过等事件后自行退出（见类注释）。 -->
+             处理回退等事件并更新启动选项页可见性后自行退出（见类注释）。 -->
         <service
             android:name="com.huawei.gaokun3.parts.BootEntryNotifier"
             android:directBootAware="true"
