@@ -347,9 +347,8 @@
             </intent-filter>
         </receiver>
 
-        <!-- 启动选项：注入“系统”页，提供重启到Windows、默认启动系统与重启到引导菜单。
-             默认enabled="false"，仅当HAL报告存在可用项（vendor.gaokun3.bootentry.windows或.menu为1）时
-             由BootEntryNotifier启用，纯Android设备上不显示此入口。 -->
+        <!-- 启动选项：注入“系统”页，提供默认系统、重启到其他系统、重启到引导菜单与重启到Fastboot。
+             默认enabled="false"，仅当HAL报告存在可用项（BootOptionsActivity.anyAvailable）时由BootEntryNotifier启用。 -->
         <activity
             android:name="com.huawei.gaokun3.parts.BootOptionsActivity"
             android:enabled="false"

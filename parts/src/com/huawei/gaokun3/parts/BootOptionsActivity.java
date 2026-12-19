@@ -1,22 +1,28 @@
 /*
- * 启动选项页。
+ * 启动选项页：默认系统、重启到其他系统、重启到引导菜单、重启到Fastboot。
  *
- * 本页还没有跟着新的boot_control HAL移植，目前不会显示：它实现的是旧协议 —— 按HAL导出的
- * vendor.gaokun3.bootentry.windows、.menu、.default_pending决定显示哪些项，发next_windows、default_windows、
- * default_android请求，由gk3boot在下次开机时改写LoaderEntryOneShot、LoaderEntryDefault。现在的HAL
- * （boot_control/Bli.cpp）不再导出windows、menu、default_pending，rc也只转发menu、oneshot_<i>、default_<i>、
- * default_android、default_clear，所以anyAvailable()总是false，BootEntryNotifier让本页保持停用。
- * 移植要改成以bli、menu_ok、oneshot_ok、default_ok与entry.<i>为准（协议见Bli.cpp文件头）。
+ * 按boot_control HAL（boot_control/Bli.cpp）导出的vendor.gaokun3.bootentry.*属性决定显示哪些项（协议见Bli.cpp
+ * 文件头）：
+ * - bli：外层启动管理器支持Boot Loader Interface（导出了LoaderEntrySelected）；为0时只可能显示"重启到Fastboot"。
+ * - self：这次启动的条目ID；android：迁移清理删掉了self所指的条目时gk3-android.conf的ID。两者都算Android。
+ * - entries、entry.<i>：外层菜单里的条目ID（LoaderEntries，原顺序）。
+ * - menu_ok、oneshot_ok、default_ok：外层支持"下次开机显示菜单"、"只启动一次"、"默认项"。
+ * - default、default_index：当前的LoaderEntryDefault与它在entry.<i>里的序号（不在为-1）；default为空时默认项由
+ *   外层自己的配置决定。
+ * - executor：第二级带执行端，"重启到Fastboot"可用（重启时写BCB bootonce-bootloader，由第二级进执行端）。
  *
- * 跨分区通信（新旧协议相同）：本应用属于system_app（coredomain），不能写vendor属性，因此写入system_prop的
- * sys.gaokun3.bootreq，经HAL的rc由vendor_init转发至vendor.gaokun3.bootentry.request并触发ring；
- * HAL通过vendor.gaokun3.bootentry.ack返回“<请求>:<ok|error:原因>:<pid>-<序号>”。每次请求前先置为
- * none，确保连续发起相同请求时仍能触发init属性条件。
- * 页面本身在manifest中默认停用，由BootEntryNotifier根据上述属性动态启用或停用。
+ * 请求（menu、oneshot_<i>、default_<i>、default_android、default_clear）：本应用属于system_app（coredomain），
+ * 不能写vendor属性，因此写入system_prop的sys.gaokun3.bootreq，经HAL的rc由vendor_init转发至
+ * vendor.gaokun3.bootentry.request并触发ring；HAL通过vendor.gaokun3.bootentry.ack返回
+ * "<请求>:<ok|error:原因>:<pid>-<序号>"。每次请求前先置为none，确保连续发起相同请求时仍能触发init属性条件。
+ * menu与oneshot_<i>由HAL只写变量，成功后由本页重启。Android有待办（系统更新的新槽还在验证、BCB有待执行的请求）时
+ * HAL拒绝oneshot_<i>（error:android-pending）。
+ * 页面本身在manifest中默认停用，由BootEntryNotifier按anyAvailable()启用或停用。
  */
 package com.huawei.gaokun3.parts;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,25 +35,87 @@ import android.widget.Toast;
 
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
+import androidx.preference.PreferenceCategory;
 
 import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
 import com.android.settingslib.widget.SettingsBasePreferenceFragment;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
 
     static final String TAG = "Gaokun3BootOptions";
 
-    static final String PROP_WINDOWS = "vendor.gaokun3.bootentry.windows";
-    static final String PROP_MENU = "vendor.gaokun3.bootentry.menu";
-    static final String PROP_DEFAULT = "vendor.gaokun3.bootentry.default";
-    static final String PROP_DEFAULT_PENDING = "vendor.gaokun3.bootentry.default_pending";
-    static final String PROP_ACK = "vendor.gaokun3.bootentry.ack";
-    /** system_prop：HAL的rc仅识别next_windows、default_windows、default_android三个字面值。 */
+    static final String PREFIX = "vendor.gaokun3.bootentry.";
+    static final String PROP_ACK = PREFIX + "ack";
+    /** system_prop：HAL的rc按字面值转发menu、oneshot_<i>、default_<i>、default_android、default_clear。 */
     static final String PROP_REQUEST = "sys.gaokun3.bootreq";
+    /** 与HAL的kMaxEntries、rc里oneshot_<i>、default_<i>的触发器数目相同。 */
+    static final int MAX_ENTRIES = 16;
+
+    static String prop(String key) {
+        return SystemProperties.get(PREFIX + key, "");
+    }
+
+    static boolean on(String key) {
+        return "1".equals(prop(key));
+    }
+
+    /** 外层菜单里的条目（entry.<i>，下标即请求里的序号）。 */
+    static List<String> entries() {
+        List<String> out = new ArrayList<>();
+        int n;
+        try {
+            n = Integer.parseInt(prop("entries"));
+        } catch (NumberFormatException e) {
+            n = 0;
+        }
+        for (int i = 0; i < Math.min(n, MAX_ENTRIES); i++) {
+            out.add(prop("entry." + i));
+        }
+        return out;
+    }
+
+    /** 这个条目是不是Android自己：这次启动的条目，或迁移清理之后gk3-android.conf的ID。 */
+    static boolean isAndroid(String id) {
+        if (TextUtils.isEmpty(id)) {
+            return false;
+        }
+        return id.equals(prop("self")) || id.equals(prop("android"));
+    }
+
+    /** 外层菜单里除Android外是否还有条目可以"只启动一次"。 */
+    static boolean hasOther(List<String> ids) {
+        for (String id : ids) {
+            if (!TextUtils.isEmpty(id) && !isAndroid(id)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /** 是否存在任意可用项（供BootEntryNotifier决定是否启用本页）。 */
     static boolean anyAvailable() {
-        return "1".equals(SystemProperties.get(PROP_WINDOWS, "")) || "1".equals(SystemProperties.get(PROP_MENU, ""));
+        if (on("executor")) {
+            return true;
+        }
+        if (!on("bli")) {
+            return false;
+        }
+        return on("menu_ok") || on("default_ok") || (on("oneshot_ok") && hasOther(entries()));
+    }
+
+    /** 条目的显示名称：Android、Windows按文案，其余直接用外层给出的ID。 */
+    static String label(Context c, String id) {
+        if (isAndroid(id)) {
+            return c.getString(R.string.boot_options_os_android);
+        }
+        if (id.toLowerCase(Locale.ROOT).contains("windows")) {
+            return c.getString(R.string.boot_options_os_windows);
+        }
+        return id;
     }
 
     @Override
@@ -64,31 +132,40 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
 
         private static final long ACK_TIMEOUT_MS = 5000;
         private static final long ACK_POLL_MS = 100;
+        /** ListPreference的值：Android、由启动管理器决定；其余条目用它在entry.<i>里的序号。 */
+        private static final String VALUE_ANDROID = "android";
+        private static final String VALUE_CLEAR = "clear";
 
         private final Handler mHandler = new Handler(Looper.getMainLooper());
-        private Preference mWindows;
         private ListPreference mDefault;
+        private PreferenceCategory mOneShot;
         private Preference mMenu;
+        private Preference mFastboot;
+        private Preference mNone;
         private boolean mBusy;
 
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             setPreferencesFromResource(R.xml.boot_options_prefs, rootKey);
-            mWindows = findPreference("boot_to_windows");
-            mDefault = findPreference("boot_default_os");
+            mDefault = findPreference("boot_default");
+            mOneShot = findPreference("boot_oneshot");
             mMenu = findPreference("boot_to_menu");
+            mFastboot = findPreference("boot_to_fastboot");
+            mNone = findPreference("boot_options_none");
 
-            mWindows.setOnPreferenceClickListener(p -> {
-                confirm(R.string.boot_options_windows_confirm, () -> request("next_windows", true));
-                return true;
-            });
             mDefault.setOnPreferenceChangeListener((p, v) -> {
-                String want = "windows".equals(v) ? "default_windows" : "default_android";
-                request(want, false);
+                String value = (String) v;
+                String req = VALUE_ANDROID.equals(value) ? "default_android"
+                        : VALUE_CLEAR.equals(value) ? "default_clear" : "default_" + value;
+                request(req, false);
                 return false;   // 待HAL回执成功后再通过refresh()更新显示
             });
             mMenu.setOnPreferenceClickListener(p -> {
-                confirm(R.string.boot_options_menu_confirm, () -> reboot("bootloader"));
+                confirm(getString(R.string.boot_options_menu_confirm), () -> request("menu", true));
+                return true;
+            });
+            mFastboot.setOnPreferenceClickListener(p -> {
+                confirm(getString(R.string.boot_options_fastboot_confirm), () -> reboot("bootloader"));
                 return true;
             });
         }
@@ -106,26 +183,89 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
         }
 
         private void refresh() {
-            boolean win = "1".equals(SystemProperties.get(PROP_WINDOWS, ""));
-            boolean menu = "1".equals(SystemProperties.get(PROP_MENU, ""));
-            mWindows.setVisible(win);
-            mDefault.setVisible(win);
-            mMenu.setVisible(menu);
-            findPreference("boot_options_none").setVisible(!win && !menu);
-            String pending = SystemProperties.get(PROP_DEFAULT_PENDING, "");
-            String cur = !TextUtils.isEmpty(pending) ? pending : SystemProperties.get(PROP_DEFAULT, "");
-            boolean known = "windows".equals(cur) || "android".equals(cur);
-            if (known) {
-                mDefault.setValue(cur);
+            Context c = requireContext();
+            boolean bli = on("bli");
+            List<String> ids = bli ? entries() : new ArrayList<>();
+
+            // 默认系统：Android、外层菜单里的其他条目、由启动管理器决定
+            boolean showDefault = bli && on("default_ok");
+            mDefault.setVisible(showDefault);
+            if (showDefault) {
+                List<CharSequence> names = new ArrayList<>();
+                List<CharSequence> values = new ArrayList<>();
+                names.add(c.getString(R.string.boot_options_os_android));
+                values.add(VALUE_ANDROID);
+                for (int i = 0; i < ids.size(); i++) {
+                    String id = ids.get(i);
+                    if (TextUtils.isEmpty(id) || isAndroid(id)) {
+                        continue;
+                    }
+                    names.add(label(c, id));
+                    values.add(Integer.toString(i));
+                }
+                names.add(c.getString(R.string.boot_options_default_loader));
+                values.add(VALUE_CLEAR);
+                mDefault.setEntries(names.toArray(new CharSequence[0]));
+                mDefault.setEntryValues(values.toArray(new CharSequence[0]));
+
+                String cur = prop("default");
+                int index;
+                try {
+                    index = Integer.parseInt(prop("default_index"));
+                } catch (NumberFormatException e) {
+                    index = -1;
+                }
+                String value;
+                String summary;
+                if (TextUtils.isEmpty(cur)) {
+                    value = VALUE_CLEAR;
+                    summary = c.getString(R.string.boot_options_default_loader);
+                } else if (isAndroid(cur)) {
+                    value = VALUE_ANDROID;
+                    summary = c.getString(R.string.boot_options_os_android);
+                } else if (index >= 0 && index < ids.size() && cur.equals(ids.get(index))) {
+                    value = Integer.toString(index);
+                    summary = label(c, cur);
+                } else {
+                    value = null;   // 默认项不在外层菜单里：不选中任何一项
+                    summary = c.getString(R.string.boot_options_default_missing, cur);
+                }
+                mDefault.setValue(value);
+                mDefault.setSummary(summary);
             }
-            String label = "windows".equals(cur) ? getString(R.string.boot_options_os_windows)
-                    : "android".equals(cur) ? getString(R.string.boot_options_os_android)
-                    : getString(R.string.boot_options_os_unknown);
-            mDefault.setSummary(!TextUtils.isEmpty(pending)
-                    ? getString(R.string.boot_options_default_pending, label) : label);
+
+            // 重启到其他系统：外层菜单里除Android外的每一项
+            mOneShot.removeAll();
+            boolean showOneShot = bli && on("oneshot_ok");
+            if (showOneShot) {
+                for (int i = 0; i < ids.size(); i++) {
+                    String id = ids.get(i);
+                    if (TextUtils.isEmpty(id) || isAndroid(id)) {
+                        continue;
+                    }
+                    final String name = label(c, id);
+                    final String req = "oneshot_" + i;
+                    Preference p = new Preference(c);
+                    p.setKey(req);
+                    p.setTitle(name);
+                    p.setPersistent(false);
+                    p.setOnPreferenceClickListener(x -> {
+                        confirm(c.getString(R.string.boot_options_oneshot_confirm, name), () -> request(req, true));
+                        return true;
+                    });
+                    mOneShot.addPreference(p);
+                }
+            }
+            mOneShot.setVisible(mOneShot.getPreferenceCount() > 0);
+
+            boolean showMenu = bli && on("menu_ok");
+            mMenu.setVisible(showMenu);
+            boolean showFastboot = on("executor");
+            mFastboot.setVisible(showFastboot);
+            mNone.setVisible(!showDefault && mOneShot.getPreferenceCount() == 0 && !showMenu && !showFastboot);
         }
 
-        private void confirm(int message, Runnable yes) {
+        private void confirm(String message, Runnable yes) {
             new AlertDialog.Builder(requireContext())
                     .setMessage(message)
                     .setPositiveButton(android.R.string.ok, (d, w) -> yes.run())
@@ -160,8 +300,11 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
                                 toast(getString(R.string.boot_options_default_saved));
                                 refresh();
                             }
+                        } else if ("error:android-pending".equals(result)) {
+                            toast(getString(R.string.boot_options_android_pending));
                         } else {
                             toast(getString(R.string.boot_options_failed, result));
+                            refresh();
                         }
                     } else if (SystemClock.elapsedRealtime() - t0 > ACK_TIMEOUT_MS) {
                         mBusy = false;
