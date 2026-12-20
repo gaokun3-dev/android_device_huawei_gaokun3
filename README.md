@@ -23,11 +23,11 @@
 |---|---|
 | `BoardConfig.mk`、`device.mk`、`lineage_gaokun3.mk`、`fstab.gaokun3`、`init*.rc`、`ueventd.gaokun3.rc`、`manifest.xml`、`compatibility_matrix.xml` | 设备构建配置、分区表、初始化脚本与VINTF清单 |
 | [`camera/`](camera/README.md)、[`sensors-hal/`](sensors-hal/README.md)、[`ssc/`](ssc/README.md)、[`power/`](power/README.md) | 相机AIDL HAL、SLPI传感器HAL与SSC客户端、Power HAL配置（`lineage-libperfmgr`） |
-| [`fingerprint/`](fingerprint/README.md)、[`face/`](face/README.md)、`biometrics/` | 指纹与人脸AIDL HAL，以及共用的challenge、令牌与锁定库 |
+| [`fingerprint/`](fingerprint/README.md)、[`face/`](face/README.md)、[`facesense/`](facesense/README.md)、`biometrics/` | 指纹与人脸AIDL HAL、系统侧人脸感知服务（屏幕注视感知与人脸辅助旋转），以及共用的challenge、令牌与锁定库 |
 | `boot_control/`、`bootimg/`、`health/`、`lights/`、`livedisplay/`、`thermal/`、`usb/`、`stylus/` | 与`gk3boot`及外层启动管理器协同的`boot_control` HAL、boot镜像提取工具、充电控制/背光/LiveDisplay/温控/USB端口HAL及手写笔守护进程（`gk3pend`） |
 | [`effects/`](effects/README.md)、[`speakerfx/`](speakerfx/README.md)、[`micarray/`](micarray/README.md)、[`denoise/`](denoise/README.md)、`audio/` | 音频策略配置、扬声器Histen音效与低音增强处理链、内置麦克风阵列/AEC3采集钩子与CDSP NPU降噪服务 |
 | `parts/`、`overlay/`、`rro/`、`etc/`、`bin/`、`idc/`、`permissions/`、`wifi/`（含[`wifi/regdb/`](wifi/regdb/README.md)） | 设备设置应用（Parts）、资源与RRO覆盖层、开机脚本、输入设备配置与无线监管数据库 |
-| `sepolicy/`、`sepolicy_private/` | 设备侧SELinux策略与属性标签 |
+| `sepolicy/`、`sepolicy_public/`、`sepolicy_private/` | 设备侧SELinux策略、公共HAL属性与系统侧属性标签 |
 | [`prebuilt-boot/`](prebuilt-boot/README.md)、[`prebuilt-gk3boot/`](prebuilt-gk3boot/README.md)、[`prebuilt-apps/fcitx5/`](prebuilt-apps/fcitx5/README.md)、[`denoise/prebuilt/`](denoise/prebuilt/README.md) | 不纳入版本控制的构建输入目录（仅保留说明、校验或锁文件） |
 | [`firmware/`](firmware/README.md)、[`hexagonrpcd-root/`](hexagonrpcd-root/README.md)、[`effects/prebuilt/`](effects/prebuilt/README.md)、[`micarray/prebuilt/`](micarray/prebuilt/README.md)、[`denoise/model/`](denoise/model/README.md)、[`face/prebuilt/`](face/prebuilt/README.md) | 专有文件与预编译模型的来源及提取说明（实际文件由vendor仓库提供，见[`proprietary-files.txt`](proprietary-files.txt)） |
 | `tests/`、`tools/` | 主机回归测试与设备端调试工具 |

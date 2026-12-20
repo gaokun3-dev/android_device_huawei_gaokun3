@@ -221,4 +221,7 @@ include vendor/lineage/config/BoardConfigLineage.mk
 # What vendor policy cannot do: a context for a persist.sys.* property that apps cannot read.
 # After the include above, so nothing it sets can drop the directory: that would still
 # build, and apps could read the setting again.
+# gaokun3系统侧SELinux策略：sepolicy_public定义vendor.gaokun3.facesense的HAL属性与服务类型，
+# sepolicy_private授予platform_app客户端权限并配置应用内核版本伪装私有属性。
+SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += device/huawei/gaokun3/sepolicy_public
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/huawei/gaokun3/sepolicy_private

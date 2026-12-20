@@ -1,0 +1,3 @@
+# vendor.gaokun3.facesense的Binder调用与service_manager注册/查找规则。
+binder_call(hal_gaokun3_facesense_client, hal_gaokun3_facesense_server)
+hal_attribute_service(hal_gaokun3_facesense, hal_gaokun3_facesense_service)

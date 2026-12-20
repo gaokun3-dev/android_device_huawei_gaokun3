@@ -36,3 +36,6 @@ binder_call(system_app, hal_face_default)
 # （hal_fingerprint_gaokun3.te）：须能查找KeyMint与Gatekeeper的ISharedSecret实例。
 hal_client_domain(hal_face_default, hal_keymint)
 hal_client_domain(hal_face_default, hal_gatekeeper)
+
+# 同时在同一进程内注册IFaceSense供系统侧人脸感知服务调用，复用已加载的NPU检测模型。
+hal_server_domain(hal_face_default, hal_gaokun3_facesense)

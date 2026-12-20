@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+// 系统侧人脸感知服务：实现AOSP标准的AttentionService（注视保持亮屏）与
+// RotationResolverService（人脸辅助自动旋转）。
+//
+// 使用platform_apis（访问@SystemApi服务基类与ServiceManager）及platform签名，
+// 安装于system分区；不共享android.uid.system、不设privileged，仅按需申请普通运行时
+// 权限CAMERA（经default-permissions-gaokun3-facesense.xml预授，用户可随时撤销）。
+android_app {
+    name: "Gaokun3FaceSense",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+
+    platform_apis: true,
+    certificate: "platform",
+
+    static_libs: [
+        "vendor.gaokun3.facesense-V1-java",
+    ],
+
+    optimize: {
+        enabled: false,
+    },
+}

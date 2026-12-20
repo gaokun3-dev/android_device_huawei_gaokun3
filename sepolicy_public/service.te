@@ -1,0 +1,2 @@
+# vendor.gaokun3.facesense AIDL服务类型。
+type hal_gaokun3_facesense_service, hal_service_type, service_manager_type;

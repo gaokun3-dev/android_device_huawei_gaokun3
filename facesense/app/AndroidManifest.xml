@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  系统侧人脸感知服务：向AttentionManagerService与RotationResolverManagerService提供
+  本地NPU实现（推理交由vendor.face-gaokun3的IFaceSense完成）。
+  不使用android.uid.system，权限边界仅限CAMERA，隐私面板与系统权限页均显示独立条目。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.huawei.gaokun3.facesense">
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera.front"
+        android:required="false" />
+
+    <application
+        android:label="@string/app_name"
+        android:allowBackup="false"
+        android:directBootAware="true"
+        android:supportsRtl="true">
+
+        <!-- 屏幕注视感知（Adaptive Sleep）：由AttentionManagerService按需绑定。 -->
+        <service
+            android:name=".Gaokun3AttentionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_ATTENTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.attention.AttentionService" />
+            </intent-filter>
+        </service>
+
+        <!-- 人脸辅助自动旋转（Smart Auto-Rotate）：由RotationResolverManagerService按需绑定。 -->
+        <service
+            android:name=".Gaokun3RotationResolverService"
+            android:exported="true"
+            android:permission="android.permission.BIND_ROTATION_RESOLVER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.rotationresolver.RotationResolverService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
