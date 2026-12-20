@@ -134,8 +134,9 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/effects/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml
 
 # 扬声器增强AIDL音效（Histen引擎+LR4高通+makeup+限幅+软削波，详见effects/README.md）。
-# 默认关闭；Parts写入persist.sys.gaokun3.histen，由histen.rc镜像至vendor.gaokun3.histen.on，
-# 仅在启用且输出为内置扬声器时生效，其余直通。
+# 扬声器音效默认开启（低音增强，由speakerfx/处理），本模块默认直通；Parts写入
+# persist.sys.gaokun3.histen与persist.sys.gaokun3.speakerfx.engine，由histen.rc镜像至
+# vendor.gaokun3.*，仅在选择Histen且输出为内置扬声器时生效，其余直通。
 PRODUCT_PACKAGES += \
     libgaokunhisteneffect
 PRODUCT_COPY_FILES += \
@@ -187,7 +188,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.out_period_count.0.1=4
 
 # 扬声器低音处理钩子（speakerfx/README.md）：经crdroid-patches:patches/hardware-interfaces/0009在写入ALSA前调用，
-# 覆盖无法挂载会话音效的FAST轨；仅在扬声器增强开启且未使用Histen时生效。
+# 覆盖无法挂载会话音效的FAST轨；默认开启（仅persist.sys.gaokun3.histen=0或选择Histen时直通）。
 # 安装至/vendor/lib64/soundfx，因音频APEX链接器命名空间仅放行该目录（crdroid-patches:patches/hardware-interfaces/0005）。
 PRODUCT_PACKAGES += \
     libgaokunspeakerfx

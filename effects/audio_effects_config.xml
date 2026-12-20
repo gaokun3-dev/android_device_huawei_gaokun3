@@ -114,9 +114,10 @@
     <!-- AIDL effect HAL模式下，AudioPolicyEffects通过effectsFactoryHal->getProcessings()
          从本文件加载postprocess链（旧版audio_effects.xml仅作回退），新建music流会话时
          由addOutputSessionEffects()按实现UUID创建并启用效果器。
-         此处按流类型挂载，默认逐比特直通；仅当总开关开启（persist.sys.gaokun3.histen=1）、
-         引擎选择Histen（persist.sys.gaokun3.speakerfx.engine=histen，默认低音增强由speakerfx/处理）
-         且输出为内置扬声器时才启用处理，耳机/蓝牙/USB均在gaokun_effect.cpp中判定并直通。 -->
+         扬声器音效默认开启低音增强（由speakerfx/处理），本effect默认保持逐比特直通；
+         仅当总开关未关闭（persist.sys.gaokun3.histen不为0）、引擎选择Histen
+         （persist.sys.gaokun3.speakerfx.engine=histen）且输出为内置扬声器时才启用处理，
+         耳机/蓝牙/USB均在gaokun_effect.cpp中判定并直通。 -->
     <postprocess>
         <stream type="music">
             <apply effect="gaokun_histen"/>

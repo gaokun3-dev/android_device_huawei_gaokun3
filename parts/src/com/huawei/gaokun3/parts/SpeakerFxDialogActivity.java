@@ -36,7 +36,7 @@ public class SpeakerFxDialogActivity extends Activity {
 
     private static final String TAG = "SpeakerFxDialog";
 
-    /** effect与speakerfx共用的总开关；仅"1"视为开启，未设置视为关闭。 */
+    /** effect与speakerfx共用的总开关；默认开启，仅"0"视为关闭。 */
     private static final String PROP = "persist.sys.gaokun3.histen";
     /** 音效引擎；仅"histen"视为Histen，其余均视为低音增强。 */
     private static final String ENGINE_PROP = "persist.sys.gaokun3.speakerfx.engine";
@@ -50,7 +50,7 @@ public class SpeakerFxDialogActivity extends Activity {
 
     /** 当前选项，与effect/speakerfx判据一致。 */
     static String currentValue() {
-        if (!"1".equals(SystemProperties.get(PROP, "0"))) {
+        if ("0".equals(SystemProperties.get(PROP, "1"))) {
             return VALUE_OFF;
         }
         return VALUE_HISTEN.equals(SystemProperties.get(ENGINE_PROP, "")) ? VALUE_HISTEN : VALUE_BASS;
