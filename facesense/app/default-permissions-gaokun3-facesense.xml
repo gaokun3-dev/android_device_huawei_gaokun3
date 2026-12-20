@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 预先授予人脸感知服务前置相机权限，使“屏幕注视感知”与“启用人脸检测”开关开箱可用；用户仍可撤销。 -->
+<exceptions>
+    <exception package="com.huawei.gaokun3.facesense">
+        <permission name="android.permission.CAMERA" fixed="false"/>
+    </exception>
+</exceptions>

@@ -1,0 +1,2 @@
+# vendor.gaokun3.facesense的公共HAL属性：允许系统侧客户端经Treble稳定Binder调用vendor人脸检测服务。
+hal_attribute(gaokun3_facesense)

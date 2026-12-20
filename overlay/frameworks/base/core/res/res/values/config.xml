@@ -204,4 +204,13 @@
     <bool name="config_appCompatUserAppAspectRatioSettingsIsEnabled">true</bool>
     <bool name="config_appCompatUserAppAspectRatioFullscreenIsEnabled">true</bool>
 
+    <!--
+      系统侧人脸感知服务（facesense/）：启用AOSP原生的“屏幕注视感知”（Adaptive Sleep）与
+      “人脸辅助自动旋转”（Smart Auto-Rotate），推理复用vendor.face-gaokun3进程内已加载的
+      CDSP NPU检测模型。两项配置均须填完整ComponentName，PackageManager据此提取包名与服务组件。
+    -->
+    <bool name="config_adaptive_sleep_available">true</bool>
+    <string name="config_defaultAttentionService" translatable="false">com.huawei.gaokun3.facesense/com.huawei.gaokun3.facesense.Gaokun3AttentionService</string>
+    <string name="config_defaultRotationResolverService" translatable="false">com.huawei.gaokun3.facesense/com.huawei.gaokun3.facesense.Gaokun3RotationResolverService</string>
+
 </resources>
