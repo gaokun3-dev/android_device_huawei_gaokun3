@@ -6,3 +6,4 @@ service vendor.face-gaokun3 /vendor/bin/hw/android.hardware.biometrics.face-serv
     user system
     group system
     interface aidl android.hardware.biometrics.face.IFace/default
+    interface aidl vendor.gaokun3.facesense.IFaceSense/default

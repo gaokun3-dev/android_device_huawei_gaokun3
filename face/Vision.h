@@ -85,4 +85,9 @@ float faceBrightness(const YuvFrame& frame, const Upright& up, const Detection& 
 void l2Normalize(std::vector<float>* v);
 float cosine(const std::vector<float>& a, const std::vector<float>& b);
 
+// 将紧排I420字节流解包为YuvFrame（宽高限定在64..640，用于IFaceSense单帧检测）。
+bool unpackI420(int width, int height, const std::vector<uint8_t>& i420, YuvFrame* out);
+// 整理调用方传入的旋转尝试顺序：仅保留0/90/180/270并去重，其余方向按0/90/180/270顺序补齐。
+std::array<int, 4> sanitizeRotationOrder(const std::vector<int32_t>& preferred);
+
 }  // namespace gaokun3::face

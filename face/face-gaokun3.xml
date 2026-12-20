@@ -4,4 +4,9 @@
         <version>4</version>
         <fqname>IFace/default</fqname>
     </hal>
+    <hal format="aidl">
+        <name>vendor.gaokun3.facesense</name>
+        <version>1</version>
+        <fqname>IFaceSense/default</fqname>
+    </hal>
 </manifest>

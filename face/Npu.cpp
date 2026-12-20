@@ -140,14 +140,22 @@ std::string Npu::errStr(Qnn_ErrorHandle_t e) const {
 
 bool Npu::open(const std::string& libDir, std::string* err) {
     std::lock_guard lock(mutex_);
+    closeLocked();
     // QNN按名字dlopen libcdsprpc.so；预先按路径加载私有的那份，之后按名字的加载即指向它。
-    void* rpc = dlopen((libDir + "/libcdsprpc.so").c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!rpc) { *err = std::string("dlopen libcdsprpc.so: ") + dlerror(); return false; }
-    preloaded_.push_back(rpc);
-    backendLib_ = dlopen((libDir + "/libQnnHtp.so").c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!backendLib_) { *err = std::string("dlopen libQnnHtp.so: ") + dlerror(); return false; }
-    systemLib_ = dlopen((libDir + "/libQnnSystem.so").c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!systemLib_) { *err = std::string("dlopen libQnnSystem.so: ") + dlerror(); return false; }
+    // 动态库在进程生命周期内只加载一次，避免CDSP重启重载时重复累加引用计数。
+    if (preloaded_.empty()) {
+        void* rpc = dlopen((libDir + "/libcdsprpc.so").c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!rpc) { *err = std::string("dlopen libcdsprpc.so: ") + dlerror(); return false; }
+        preloaded_.push_back(rpc);
+    }
+    if (!backendLib_) {
+        backendLib_ = dlopen((libDir + "/libQnnHtp.so").c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!backendLib_) { *err = std::string("dlopen libQnnHtp.so: ") + dlerror(); return false; }
+    }
+    if (!systemLib_) {
+        systemLib_ = dlopen((libDir + "/libQnnSystem.so").c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!systemLib_) { *err = std::string("dlopen libQnnSystem.so: ") + dlerror(); return false; }
+    }
     typedef Qnn_ErrorHandle_t (*GetProviders)(const QnnInterface_t***, uint32_t*);
     auto getProviders = reinterpret_cast<GetProviders>(dlsym(backendLib_, "QnnInterface_getProviders"));
     const QnnInterface_t** providers = nullptr;
@@ -163,8 +171,17 @@ bool Npu::open(const std::string& libDir, std::string* err) {
     if (!qnn_) { *err = "no HTP provider with QNN core API " + std::to_string(QNN_API_VERSION_MAJOR); return false; }
     if (qnn_->logCreate) qnn_->logCreate(qnnLog, QNN_LOG_LEVEL_WARN, &log_);
     Qnn_ErrorHandle_t e = qnn_->backendCreate(log_, nullptr, &backend_);
-    if (e != QNN_SUCCESS) { backend_ = nullptr; *err = "backendCreate: " + errStr(e); return false; }
-    return createDevice(err);
+    if (e != QNN_SUCCESS) {
+        backend_ = nullptr;
+        *err = "backendCreate: " + errStr(e);
+        closeLocked();
+        return false;
+    }
+    if (!createDevice(err)) {
+        closeLocked();
+        return false;
+    }
+    return true;
 }
 
 bool Npu::createDevice(std::string* err) {
@@ -293,9 +310,13 @@ void Npu::vote(bool active) {
     voted_ = perf->setPowerConfig(powerId_, cfgs) == QNN_SUCCESS;
 }
 
-void Npu::close() {
-    vote(false);
-    std::lock_guard lock(mutex_);
+void Npu::closeLocked() {
+    if (powerId_ && perf_) {
+        static_cast<QnnHtpDevice_PerfInfrastructure_t*>(perf_)->destroyPowerConfigId(powerId_);
+    }
+    powerId_ = 0;
+    voted_ = false;
+    perf_ = nullptr;
     graphs_.clear();
     if (qnn_) {
         for (auto ctx : contexts_) qnn_->contextFree(ctx, nullptr);
@@ -305,6 +326,12 @@ void Npu::close() {
     }
     contexts_.clear();
     device_ = nullptr, backend_ = nullptr, log_ = nullptr;
+    qnn_ = nullptr;
+}
+
+void Npu::close() {
+    std::lock_guard lock(mutex_);
+    closeLocked();
 }
 
 }  // namespace gaokun3::face

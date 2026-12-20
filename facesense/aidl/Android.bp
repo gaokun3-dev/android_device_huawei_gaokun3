@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+// 系统侧人脸感知（注视不息屏、人脸辅助旋转）与vendor人脸进程之间的VINTF稳定AIDL接口。
+
+aidl_interface {
+    name: "vendor.gaokun3.facesense",
+    owner: "huawei",
+    vendor_available: true,
+    srcs: [
+        "vendor/gaokun3/facesense/*.aidl",
+    ],
+    stability: "vintf",
+    backend: {
+        java: {
+            sdk_version: "module_current",
+        },
+        cpp: {
+            enabled: false,
+        },
+        ndk: {
+            enabled: true,
+        },
+    },
+    frozen: true,
+    versions_with_info: [
+        {
+            version: "1",
+            imports: [],
+        },
+    ],
+}
+
+vintf_compatibility_matrix {
+    name: "framework_compatibility_matrix.gaokun3.xml",
+    stem: "compatibility_matrix.gaokun3.xml",
+    srcs: [
+        "compatibility_matrix.gaokun3.xml",
+    ],
+    product_specific: true,
+}

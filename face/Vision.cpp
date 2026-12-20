@@ -115,7 +115,7 @@ std::vector<Detection> decodeDetections(const DetOutputs& o, float scoreThreshol
             const float cx = float((cell % n) * s), cy = float((cell / n) * s);
             for (int a = 0; a < kAnchors; a++) {
                 const int i = cell * kAnchors + a;
-                if (sc[i] < scoreThreshold) continue;
+                if (!(sc[i] >= scoreThreshold)) continue;
                 Detection d;
                 d.score = sc[i];
                 d.box[0] = cx - bb[4 * i + 0] * s;
@@ -299,6 +299,42 @@ float cosine(const std::vector<float>& a, const std::vector<float>& b) {
     double s = 0;
     for (size_t i = 0; i < a.size(); i++) s += double(a[i]) * b[i];
     return float(s);
+}
+
+bool unpackI420(int width, int height, const std::vector<uint8_t>& i420, YuvFrame* out) {
+    if (!out || width < 64 || width > 640 || height < 64 || height > 640) return false;
+    const int cw = (width + 1) / 2, ch = (height + 1) / 2;
+    const size_t yBytes = size_t(width) * size_t(height);
+    const size_t uvBytes = size_t(cw) * size_t(ch);
+    if (i420.size() != yBytes + 2 * uvBytes) return false;
+    out->width = width;
+    out->height = height;
+    out->yStride = width;
+    out->uvStride = cw;
+    out->uvPixelStride = 1;
+    out->timestampNs = 0;
+    out->y.assign(i420.begin(), i420.begin() + ptrdiff_t(yBytes));
+    out->u.assign(i420.begin() + ptrdiff_t(yBytes), i420.begin() + ptrdiff_t(yBytes + uvBytes));
+    out->v.assign(i420.begin() + ptrdiff_t(yBytes + uvBytes), i420.end());
+    return true;
+}
+
+std::array<int, 4> sanitizeRotationOrder(const std::vector<int32_t>& preferred) {
+    std::array<int, 4> order{};
+    bool seen[4] = {false, false, false, false};
+    size_t n = 0;
+    for (int32_t deg : preferred) {
+        if (deg < 0 || deg >= 360 || deg % 90 != 0) continue;
+        const int idx = deg / 90;
+        if (seen[idx]) continue;
+        seen[idx] = true;
+        order[n++] = deg;
+        if (n == 4) break;
+    }
+    for (int idx = 0; idx < 4 && n < 4; idx++) {
+        if (!seen[idx]) order[n++] = idx * 90;
+    }
+    return order;
 }
 
 }  // namespace gaokun3::face
