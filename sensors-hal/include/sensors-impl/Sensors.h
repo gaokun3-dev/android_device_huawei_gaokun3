@@ -47,13 +47,15 @@ class Sensors : public BnSensors, public ISensorsEventCallback {
           mReadWakeLockQueueRun(false),
           mAutoReleaseWakeLockTime(0),
           mHasWakeLock(false) {
-        // 仅注册本设备实际可用的三类硬件传感器，移除AOSP默认实现中的模拟示例传感器：
+        // 仅注册本设备实际可用的三类硬件传感器，以及基于加速度计融合的设备方向传感器
+        // （TYPE_DEVICE_ORIENTATION，供框架RotationResolver启用人脸辅助旋转）：
         //   accel/gyro：sh3001六轴传感器
         //   ambient_light：仅使用流式提供者（使能默认on-change提供者会导致SLPI崩溃，见FindStreamingLight）
         //   设备无磁力计（mag）硬件，且SLPI未注册rotv。
         AddSensor<AccelSensor>();
         AddSensor<GyroSensor>();
         AddSensor<LightSensor>();
+        AddSensor<DeviceOrientationSensor>();
     }
 
     virtual ~Sensors() {
@@ -92,6 +94,9 @@ class Sensors : public BnSensors, public ISensorsEventCallback {
     ::ndk::ScopedAStatus unregisterDirectChannel(int32_t in_channelHandle) override;
 
     void postEvents(const std::vector<Event>& events, bool wakeup) override {
+        if (events.empty()) {
+            return;
+        }
         std::lock_guard<std::mutex> lock(mWriteLock);
         if (mEventQueue == nullptr) {
             return;

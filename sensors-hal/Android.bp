@@ -17,6 +17,7 @@ cc_binary {
         "main.cpp",
         "Sensors.cpp",
         "Sensor.cpp",
+        "DeviceOrientationFilter.cpp",
         "SscHub.cpp",
     ],
     local_include_dirs: ["include"],
@@ -42,4 +43,19 @@ cc_binary {
         // 上游默认实现存在未使用参数，暂不启用-Werror。
         "-Wno-unused-parameter",
     ],
+}
+
+cc_test_host {
+    name: "gaokun3-device-orientation-test",
+    srcs: [
+        "DeviceOrientationFilter.cpp",
+        "test_device_orientation.cpp",
+    ],
+    cpp_std: "c++17",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    gtest: false,
 }
