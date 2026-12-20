@@ -40,7 +40,8 @@ own terms, as marked in their SPDX headers and local license/notice files.
       sensors-hal/include/sensors-impl/*      (AOSP hardware/interfaces/sensors)
       boot_control/{BootControl.cpp,BootControl.h,main.cpp}
                                               (AOSP hardware/interfaces/boot)
-      audio/{audio,primary_audio,usb_audio}_policy_configuration.xml and
+      audio/{audio,primary_audio,usb_audio}_policy_configuration.xml,
+      audio/default_volume_tables.xml, and
       permissions/tablet_core_hardware.xml    (AOSP)
       extract-files.py, setup-makefiles.py    (The LineageOS Project)
 * Components under **Apache-2.0**, **BSD-3-Clause**, or **CC0-1.0** (per SPDX

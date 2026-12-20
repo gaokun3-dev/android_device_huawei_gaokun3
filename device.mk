@@ -145,7 +145,7 @@ PRODUCT_COPY_FILES += \
 # Histen专有引擎（libhw_histen_processing，见effects/prebuilt/README.md）由vendor/huawei/gaokun3安装。
 
 # 音频策略配置：音频HAL按audio_policy_configuration.xml注册IModule实例，XInclude相对路径要求所有配置位于同目录。
-# audio_policy_volumes.xml与default_volume_tables.xml须成对取自同一frameworks/av源码树以保持曲线名一致。
+# default_volume_tables.xml基于frameworks/av同源版本定制内置扬声器两段式音量曲线（其余设备曲线不变，与audio_policy_volumes.xml曲线名一致）。
 # bluetooth与usb策略使用本树自定义版本（bluetooth增加HFP端口；usb去掉HIDL时代的USB_ACCESSORY，并配合manifest.xml中的IModule/usb）。
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
@@ -153,7 +153,7 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     $(LOCAL_PATH)/audio/bluetooth_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
-    frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
+    $(LOCAL_PATH)/audio/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     $(LOCAL_PATH)/audio/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml
 
 # 头戴耳机麦克风路由至hw:0,2（TX_CODEC_DMA_TX_3 -> MultiMedia3）：可插拔端口无法在策略XML指定address，
