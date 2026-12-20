@@ -20,19 +20,20 @@
  *     PA never worked: more gain pushes an already-exhausted diaphragm further
  *     past its limit.  Freed excursion is what makes headroom for gain.
  *
- * (2) A post-gain hard clamp is guaranteed to buzz.
- *     An earlier revision raised loudness with a plain multiply followed by
- *     `if (v > 1) v = 1` -- a hard clamp.  Histen's own output already runs
- *     +4.6..+6.3 dB above its input at moderate levels, so any additional
- *     post-gain drove peaks straight into the clamp and the user reported
- *     "adding gain compensates but distorts obviously".  The correct order is
- *     makeup *before* a limiter, so that the limiter, not a clamp, owns the
- *     ceiling.
+ * (2) A post-gain hard clamp is guaranteed to buzz, and an instant-attack
+ *     peak limiter modulates highs at twice the bass frequency.
+ *     An instant-attack peak follower snaps up on every half-cycle peak of a
+ *     180 Hz tone (every 2.78 ms) and decays between peaks, creating 360 Hz
+ *     gain ripple that yields -45..-57 dB IMD sidebands on a 2 kHz probe.
+ *     Replacing it with a 3 ms look-ahead limiter (sliding minimum over 3 ms
+ *     + smooth release + 3 ms moving-average gain filter) bridges the 180 Hz
+ *     half-cycle completely, keeps the ceiling exact for every transient, and
+ *     pushes dual-tone IMD down dramatically.
  *
  * THE CHAIN
  * ---------
- *     Histen -> LR4 HPF @hpf -> makeup gain -> peak limiter -> soft clip
- *               (excursion)     (loudness)     (owns ceiling)   (safety)
+ *     Histen -> LR4 HPF @hpf -> makeup gain -> 3 ms look-ahead limiter -> soft clip
+ *               (excursion)     (loudness)     (owns ceiling, low IMD)    (safety)
  *
  * Placement note: the HPF sits *after* Histen on purpose.  Histen's virtual
  * bass works by generating harmonics (>= 2f), which are all above 150 Hz even
@@ -42,10 +43,10 @@
  *
  * FAILURE POLICY
  * --------------
- * Same spirit as HistenChain: after configure() nothing allocates, every stage
- * is bounded, and no stage can emit a NaN.  The soft clipper is the last line
- * of defence and is transparent whenever the limiter is doing its job (its
- * knee sits above the limiter ceiling), so it never colours normal audio.
+ * Same spirit as HistenChain: nothing allocates, every stage is bounded, and
+ * no stage can emit a NaN.  The soft clipper is the last line of defence and
+ * stays idle whenever the limiter is enabled (its knee sits above the -1 dBFS
+ * ceiling), so it never colours normal audio.
  *
  * Coefficients are recomputed only when a knob actually changes, so the audio
  * thread pays for the trig calls once per change, not once per block.
@@ -100,7 +101,8 @@ struct Biquad {
     void reset() { x1 = x2 = y1 = y2 = 0.0; }
 
     inline double step(double x) {
-        const double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        if (std::fabs(y) < 1e-30) y = 0.0;
         x2 = x1;
         x1 = x;
         y2 = y1;
@@ -146,14 +148,30 @@ class SpeakerChain {
      * not a tone control. */
     static constexpr float kSoftKnee = 0.94f;
 
+    /* Look-ahead duration: 3 ms (144 frames at 48 kHz; up to 1152 at 384 kHz).
+     * Fixed-capacity POD buffers keep the chain strictly allocation-free. */
+    static constexpr double kLookMs = 3.0;
+    static constexpr int kMaxLook = 1152;
+    static constexpr int kMaxWin = kMaxLook + 1;
+
+    SpeakerChain() { resetLimiter(); }
+
     /* Call once from the non-realtime side (createContext / open).
      *
      * Do NOT simplify this by seeding the members and then calling the setters:
      * each setter short-circuits when the value is unchanged, so derived state
-     * (mMakeupLin, mCeilLin, mRelCoef, and biquad coefficients) would never be
-     * computed. Compute everything explicitly here instead. */
+     * (mMakeupLin, mCeilLin, mRelStep, mLook, and biquad coefficients) would
+     * never be computed. Compute everything explicitly here instead. */
     void configure(float sampleRate) {
-        mSr = (sampleRate >= 8000.0f && sampleRate <= 384000.0f) ? sampleRate : 48000.0f;
+        mSr = (std::isfinite(sampleRate) && sampleRate >= 8000.0f && sampleRate <= 384000.0f)
+                      ? sampleRate
+                      : 48000.0f;
+
+        int look = static_cast<int>(std::lround(kLookMs * 0.001 * static_cast<double>(mSr)));
+        if (look < 1) look = 1;
+        if (look > kMaxLook) look = kMaxLook;
+        mLook = look;
+        mWin = look + 1;
 
         mHpfHz = kDefHpfHz;
         mLeft.setHighPass(mHpfHz, mSr);
@@ -164,10 +182,9 @@ class SpeakerChain {
 
         mLimitOn = true;
         mCeilingDb = kDefCeilingDb;
-        mCeilLin = std::pow(10.0f, mCeilingDb / 20.0f);
+        mCeilLin = std::pow(10.0, static_cast<double>(mCeilingDb) / 20.0);
         mReleaseMs = kDefReleaseMs;
-        const double relSamples = static_cast<double>(mReleaseMs) * 0.001 * mSr;
-        mRelCoef = static_cast<float>(std::exp(-1.0 / (relSamples > 1.0 ? relSamples : 1.0)));
+        updateReleaseStep();
 
         reset();
     }
@@ -175,7 +192,7 @@ class SpeakerChain {
     void reset() {
         mLeft.reset();
         mRight.reset();
-        mEnv = 0.0f;
+        resetLimiter();
         resetStats();
         mSoftClips = 0;
     }
@@ -185,7 +202,9 @@ class SpeakerChain {
 
     /* fc <= 0 disables the high-pass entirely. */
     void setHighPass(float fc) {
-        const float want = (fc <= 0.0f) ? 0.0f : clampf(fc, kMinHpfHz, kMaxHpfHz);
+        const float want = (!std::isfinite(fc)) ? kDefHpfHz
+                                                : ((fc <= 0.0f) ? 0.0f
+                                                                : clampf(fc, kMinHpfHz, kMaxHpfHz));
         if (want == mHpfHz) return;
         mHpfHz = want;
         if (want > 0.0f) {
@@ -208,13 +227,21 @@ class SpeakerChain {
         const float c = clampf(ceilingDb, kMinCeilingDb, kMaxCeilingDb);
         const float r = clampf(releaseMs, kMinReleaseMs, kMaxReleaseMs);
         if (on == mLimitOn && c == mCeilingDb && r == mReleaseMs) return;
+        const bool modeChanged = (on != mLimitOn);
+        const bool ceilChanged = (c != mCeilingDb);
         mLimitOn = on;
         mCeilingDb = c;
         mReleaseMs = r;
-        mCeilLin = std::pow(10.0f, c / 20.0f);
-        const double samples = static_cast<double>(r) * 0.001 * mSr;
-        mRelCoef = static_cast<float>(std::exp(-1.0 / (samples > 1.0 ? samples : 1.0)));
-        mEnv = 0.0f;
+        mCeilLin = std::pow(10.0, static_cast<double>(c) / 20.0);
+        updateReleaseStep();
+        if (modeChanged) {
+            resetLimiter();
+        } else if (mLimitOn && ceilChanged) {
+            /* Ceiling moved mid-stream: tighten buffered gain targets against
+             * the samples already sitting in the 3 ms delay ring so even a
+             * downward ceiling change never overshoots on in-flight audio. */
+            rebuildLimiterCeiling();
+        }
     }
 
     /* ---- the audio path.  Interleaved stereo, processed in place. ------ */
@@ -222,6 +249,7 @@ class SpeakerChain {
     /* `samples` counts FLOATS (= frames * 2), matching what the HAL hands us.
      * An odd trailing float is left untouched -- the caller owns the tail. */
     void process(float* buf, int samples) {
+        if (buf == nullptr || samples <= 1) return;
         if (!engaged()) return;   /* bit-exact wire, and no meter overhead */
 
         const int n = samples & ~1;
@@ -231,6 +259,10 @@ class SpeakerChain {
             float l = buf[i];
             float r = buf[i + 1];
 
+            /* Reject non-finite inputs before they can poison filter or ring state. */
+            if (!std::isfinite(l)) l = 0.0f;
+            if (!std::isfinite(r)) r = 0.0f;
+
             if (hpf) {
                 l = static_cast<float>(mLeft.step(l));
                 r = static_cast<float>(mRight.step(r));
@@ -239,32 +271,21 @@ class SpeakerChain {
             if (mMakeupLin != 1.0f) {
                 l *= mMakeupLin;
                 r *= mMakeupLin;
+                if (!std::isfinite(l)) l = 0.0f;
+                if (!std::isfinite(r)) r = 0.0f;
             }
 
             if (mLimitOn) {
-                /* Linked stereo: one gain for both channels, so the stereo
-                 * image never shifts.  Instant attack guarantees the ceiling is
-                 * never exceeded; the release is what makes it musical. */
-                const float peak = std::fmax(std::fabs(l), std::fabs(r));
-                if (peak > mEnv) {
-                    mEnv = peak;
-                } else {
-                    mEnv = mRelCoef * mEnv + (1.0f - mRelCoef) * peak;
-                }
-                float g = 1.0f;
-                if (mEnv > mCeilLin && mEnv > 1e-9f) {
-                    g = mCeilLin / mEnv;
-                    const double grDb = -20.0 * std::log10(static_cast<double>(g));
-                    if (grDb > mGrMaxDb) mGrMaxDb = grDb;
-                }
-                l *= g;
-                r *= g;
+                stepLimiter(l, r);
             }
 
             /* Last resort.  Transparent below the knee, asymptotic to +/-1
              * above it -- this is what replaces the hard clamp. */
             const float al = std::fabs(l);
             const float ar = std::fabs(r);
+            if (al > mPeakBefore) mPeakBefore = al;
+            if (ar > mPeakBefore) mPeakBefore = ar;
+
             if (al > kSoftKnee) {
                 l = softClip(l, al);
                 mSoftClips++;
@@ -277,10 +298,10 @@ class SpeakerChain {
             buf[i] = l;
             buf[i + 1] = r;
 
-            if (al > mPeakBefore) mPeakBefore = al;
-            if (ar > mPeakBefore) mPeakBefore = ar;
-            if (std::fabs(l) > mPeakAfter) mPeakAfter = std::fabs(l);
-            if (std::fabs(r) > mPeakAfter) mPeakAfter = std::fabs(r);
+            const float oal = std::fabs(l);
+            const float oar = std::fabs(r);
+            if (oal > mPeakAfter) mPeakAfter = oal;
+            if (oar > mPeakAfter) mPeakAfter = oar;
         }
     }
 
@@ -292,6 +313,9 @@ class SpeakerChain {
     bool limiterOn() const { return mLimitOn; }
     float ceilingDb() const { return mLimitOn ? mCeilingDb : 0.0f; }
     float releaseMs() const { return mLimitOn ? mReleaseMs : 0.0f; }
+
+    /* Look-ahead latency in frames when limiter is active (0 when off). */
+    int lookAheadFrames() const { return mLimitOn ? mLook : 0; }
 
     /* Worst-case gain reduction in dB (a positive number) since the last
      * resetStats().  Zero means the limiter never engaged, which is the
@@ -319,8 +343,122 @@ class SpeakerChain {
     }
 
   private:
+    /* Sliding minimum over the last mWin pushes (monotonic queue, amortized O(1)). */
+    struct MinWindow {
+        double v[kMaxWin + 1] = {};
+        int64_t t[kMaxWin + 1] = {};
+        int head = 0, size = 0;
+
+        void clear() { head = size = 0; }
+
+        double push(double x, int64_t now, int win) {
+            const int cap = win + 1;
+            while (size > 0 && v[(head + size - 1) % cap] >= x) size--;
+            const int at = (head + size) % cap;
+            v[at] = x;
+            t[at] = now;
+            size++;
+            while (size > 0 && t[head] <= now - win) {
+                head = (head + 1) % cap;
+                size--;
+            }
+            return v[head];
+        }
+    };
+
+    void updateReleaseStep() {
+        const double samples = static_cast<double>(mReleaseMs) * 0.001 * static_cast<double>(mSr);
+        /* Multiplicative gain recovery exp(+1/tau) matches exponential envelope decay exp(-1/tau). */
+        mRelStep = std::exp(1.0 / (samples > 1.0 ? samples : 1.0));
+    }
+
+    void resetLimiter() {
+        for (int i = 0; i < mWin; i++) {
+            mDelay[i][0] = 0.0f;
+            mDelay[i][1] = 0.0f;
+            mR[i] = 1.0;
+        }
+        mMin.clear();
+        mFrame = 0;
+        mPos = 0;
+        mRPrev = 1.0;
+        mSum = static_cast<double>(mWin);
+    }
+
+    /* Re-derive buffered gain targets after a live ceiling adjustment while keeping
+     * the stereo audio delay ring intact. */
+    void rebuildLimiterCeiling() {
+        mMin.clear();
+        double worst = 1.0;
+        for (int i = 1; i < mWin; i++) {
+            const int idx = (mPos + i) % mWin;
+            const double pk = std::fmax(std::fabs(static_cast<double>(mDelay[idx][0])),
+                                        std::fabs(static_cast<double>(mDelay[idx][1])));
+            const double need = (pk > mCeilLin && pk > 1e-12) ? (mCeilLin / pk) : 1.0;
+            if (need < worst) worst = need;
+            mMin.push(need, mFrame - mWin + i, mWin);
+        }
+        double sum = 0.0;
+        for (int i = 0; i < mWin; i++) {
+            if (mR[i] > worst) mR[i] = worst;
+            sum += mR[i];
+        }
+        if (mRPrev > worst) mRPrev = worst;
+        mSum = sum;
+    }
+
+    /* Linked-stereo 3 ms look-ahead limiter:
+     *   1. Push incoming frame into mWin-frame delay ring; compute required gain `need <= 1`.
+     *   2. Sliding minimum over mWin frames bridges bass half-cycles (3 ms > 2.78 ms @ 180 Hz)
+     *      and ensures every sample in the delay ring sees at least its required attenuation.
+     *   3. Smooth multiplicative release (time constant mReleaseMs).
+     *   4. mWin-point moving average shapes the gain envelope into a smooth 3 ms ramp whose
+     *      value at the moment a peak exits the delay ring is strictly <= need. */
+    inline void stepLimiter(float& l, float& r) {
+        const double dl = static_cast<double>(l);
+        const double dr = static_cast<double>(r);
+        const double peak = std::fmax(std::fabs(dl), std::fabs(dr));
+        const double need = (peak > mCeilLin && peak > 1e-12) ? (mCeilLin / peak) : 1.0;
+
+        mDelay[mPos][0] = l;
+        mDelay[mPos][1] = r;
+
+        const double m = mMin.push(need, mFrame, mWin);
+        mFrame++;
+
+        double curR = mRPrev * mRelStep;
+        if (curR > 1.0) curR = 1.0;
+        if (m < curR) curR = m;
+        mRPrev = curR;
+
+        mSum += curR - mR[mPos];
+        mR[mPos] = curR;
+        if (mPos == 0) {
+            /* Recompute running sum once per lap to eliminate floating-point drift. */
+            double s = 0.0;
+            for (int k = 0; k < mWin; k++) s += mR[k];
+            mSum = s;
+        }
+
+        double g = mSum / static_cast<double>(mWin);
+        if (g > 1.0) g = 1.0;
+        if (g < 0.0) g = 0.0;
+
+        if (g < 1.0) {
+            const double grDb = -20.0 * std::log10(g > 1e-6 ? g : 1e-6);
+            if (grDb > mGrMaxDb) mGrMaxDb = grDb;
+        }
+
+        int old = mPos + 1;
+        if (old >= mWin) old = 0;
+        const float gf = static_cast<float>(g);
+        l = mDelay[old][0] * gf;
+        r = mDelay[old][1] * gf;
+        mPos = old;
+    }
+
     static float clampf(float v, float lo, float hi) {
-        if (!(v == v)) return lo;        /* NaN -> safe default */
+        if (!std::isfinite(v)) return lo; /* NaN/Inf -> safe default */
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
@@ -335,6 +473,8 @@ class SpeakerChain {
     }
 
     float mSr = 48000.0f;
+    int mLook = 144;
+    int mWin = 145;
 
     float mHpfHz = 0.0f;
     Lr4 mLeft, mRight;          /* POD state, so the chain stays allocation-free */
@@ -344,10 +484,18 @@ class SpeakerChain {
 
     bool mLimitOn = true;
     float mCeilingDb = kDefCeilingDb;
-    float mCeilLin = 1.0f;
+    double mCeilLin = 0.8912509381337456;
     float mReleaseMs = kDefReleaseMs;
-    float mRelCoef = 0.0f;
-    float mEnv = 0.0f;
+    double mRelStep = 1.0;
+
+    /* 3 ms look-ahead limiter state (zero heap allocation). */
+    MinWindow mMin;
+    int64_t mFrame = 0;
+    int mPos = 0;
+    double mRPrev = 1.0;
+    double mSum = 145.0;
+    double mR[kMaxWin] = {};
+    float mDelay[kMaxWin][2] = {};
 
     /* stats, reset by the caller once per meter window */
     double mGrMaxDb = 0.0;
