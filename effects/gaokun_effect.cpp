@@ -8,22 +8,26 @@
  * <library>/<effect> entries of /vendor/etc/audio_effects_config.xml.
  *
  * ---------------------------------------------------------------------------
- * ACTIVATION GATE: OFF BY DEFAULT, BUILT-IN SPEAKER ONLY
+ * ACTIVATION GATE: OPT-IN HISTEN ENGINE, BUILT-IN SPEAKER ONLY
  *
  * The effect is registered for every music session, but it only touches audio
  * when ALL of these hold -- otherwise every buffer goes through bit-exact:
  *
- *   1. The master switch is on: vendor.gaokun3.histen.on = 1.  That is init's
- *      mirror (etc/histen.rc) of persist.sys.gaokun3.histen, which the Parts
- *      app's "Speaker sound effects" dialog writes.  Unset = OFF.
- *      And the engine chosen in the same dialog is Histen; bass enhancement
- *      processes the speaker in the audio HAL instead (engineInHal() below).
+ *   1. The master switch is on: vendor.gaokun3.histen.on is not "0".  That is
+ *      init's mirror (etc/histen.rc) of persist.sys.gaokun3.histen, which the
+ *      Parts app's "Speaker sound effects" dialog writes.  Unset = ON (bass
+ *      enhancement by default); only "0" turns speaker enhancement off.
+ *      And the engine chosen in the same dialog is Histen; in the default
+ *      bass enhancement mode the audio HAL processes the speaker instead
+ *      (engineInHal() below), so this effect stays a bit-exact passthrough
+ *      by default.
  *   2. The chain was armed for this stream -- i.e. the switch was already on
  *      at open() or at the last START.  Turning the switch OFF takes effect
  *      within about a second; turning it ON takes effect on the next playback
  *      (immediately, if this stream had been armed before it was switched off).
- *      Arming dlopen()s the Histen engine, which must not run on the audio
- *      thread, and with the switch off no engine code runs at all.
+ *      Arming dlopen()s the Histen engine only when Histen is selected (not
+ *      on the audio thread), and with the switch off or in bass mode no
+ *      Histen library code runs at all.
  *   3. The output is the built-in speaker (OUT_SPEAKER / OUT_SPEAKER_SAFE with
  *      an empty connection).  The postprocess entry is keyed on the STREAM, not
  *      the device, and speaker, wired headphones, and wired headset all share
@@ -184,11 +188,13 @@ constexpr int32_t kCpuLoad = 3;
 constexpr int32_t kMemoryUsageKiB = 64;
 
 /* ---------------------------------------------------------------------------
- * The master switch -- see the EXPERIMENTAL block at the top of this file.
+ * The master switch -- see the ACTIVATION GATE block at the top of this file.
  *
  * Read at open(), at every START, and about once a second on the audio thread.
- * Only "1" means on: unset, empty and anything else is off, because an
- * experimental feature must never switch itself on.
+ * Only "0" means off: unset, empty and any other value means on (matching
+ * speakerfx/speakerfx.cpp and SpeakerFxDialogActivity).  Because engineInHal()
+ * also defaults to true when unset, a fresh install runs bass enhancement in
+ * the audio HAL while this effect remains a bit-exact passthrough.
  *
  * This is init's non-persistent MIRROR (etc/histen.rc), not the property the
  * Parts app writes (persist.sys.gaokun3.histen): this HAL is not allowed to
@@ -199,8 +205,8 @@ constexpr char kMasterProp[] = "vendor.gaokun3.histen.on";
 
 bool masterOn() {
     char buf[PROP_VALUE_MAX] = {0};
-    if (__system_property_get(kMasterProp, buf) <= 0) return false;
-    return buf[0] == '1' && buf[1] == 0;
+    if (__system_property_get(kMasterProp, buf) <= 0) return true;
+    return !(buf[0] == '0' && buf[1] == 0);
 }
 
 /* ---------------------------------------------------------------------------
@@ -651,10 +657,11 @@ RetCode GaokunHisten::releaseContext() {
 /* Arming = everything that must not happen on the audio thread: configuring
  * the biquads and, above all, dlopen() + Init of the Histen engine.
  *
- * With the master switch off nothing is prepared and no library code runs:
- * that is the safety property the old `enable=0` provided (a fault inside the
- * Histen library takes down the whole effect service and audioserver with it --
- * music silent, UI sounds seconds late), now as the default state. */
+ * With the master switch off nothing is prepared, and in the default bass
+ * mode (mInHal == true) the Histen library is never dlopen()ed either:
+ * no third-party library code runs unless Histen is explicitly selected
+ * (a fault inside the Histen library takes down the whole effect service
+ * and audioserver with it -- music silent, UI sounds seconds late). */
 void GaokunHisten::arm(const char* why, bool logOff) {
     mMaster = masterOn();
     mInHal = engineInHal();

@@ -9,6 +9,13 @@
  * which no session effect ever sees -- so the bass chain and its ceiling
  * cover every sound the speakers play.
  *
+ * ACTIVATION
+ * Enabled by default on the built-in speaker (card 0, device 1) whenever
+ * `vendor.gaokun3.histen.on` is not "0" (unset = enabled) and
+ * `vendor.gaokun3.speakerfx.engine` is not "histen" (unset or "bass").
+ * Only "0" turns speaker enhancement off; "histen" hands off to the session
+ * effect (effects/) while this hook stays a bit-exact passthrough.
+ *
  * REAL-TIME ARCHITECTURE
  * ----------------------
  * All blocking work is offloaded to a single shared non-RT control thread
@@ -357,9 +364,9 @@ double propDouble(const char *name, double lo, double hi, double fallback) noexc
 bool readWanted() noexcept {
 #ifdef GAOKUN_SPKFX_MASTER_ONLY
     (void)kEngineProp;
-    return propIs(kMasterProp, "1");
+    return !propIs(kMasterProp, "0");
 #else
-    return propIs(kMasterProp, "1") && !propIs(kEngineProp, "histen");
+    return !propIs(kMasterProp, "0") && !propIs(kEngineProp, "histen");
 #endif
 }
 
