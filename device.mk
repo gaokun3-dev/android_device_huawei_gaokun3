@@ -167,21 +167,24 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.alsa.out_device.hdmi=CARD_0_DEV_4@DP0,CARD_0_DEV_5@DP1
 
-# 低延迟播放：播放块5ms（240帧）使AudioFlinger启用FastMixer，由crdroid-patches:patches/hardware-interfaces/0008读取。
-# 须与linux-patches:patches/audio/0008（q6apm-dai 240帧period步长）配套修改：内核为480帧步长时period仍会向上取整；
-# 若内核为240帧而此处为10ms（HAL单次写2个period、ALSA为3个period），存在断音风险。
+# 低延迟播放：播放块2ms（96帧）使AudioFlinger启用FastMixer并将按块申请缓冲的低延迟轨缩至2×96帧，
+# 由crdroid-patches:patches/hardware-interfaces/0008读取，并依赖crdroid-patches:patches/hardware-interfaces/0018
+# （低延迟块按整块设period且起播前预填）与linux-patches:patches/audio/0019（拉取模式1ms/48帧period步长）。
+# 内核无0019时拉取模式会按linux-patches:patches/audio/0008的240帧向上取整；DisplayPort等写入模式仍保持240帧步长。
 PRODUCT_VENDOR_PROPERTIES += \
-    ro.vendor.audio.primary.out_latency_ms=5
+    ro.vendor.audio.primary.out_latency_ms=2
 
-# 播放方向ALSA缓冲为3个period（3×240帧=15ms），录音保持默认4个，由crdroid-patches:patches/hardware-interfaces/0011读取。
-# 写入模式的流图不可减至2个：DSP缺数据时扣留最后一个period且不报XRUN，会导致可听断音；若遇断音可先调回4
-# （扬声器另由out_period_count.0.1设定，调整全局值对它无效）。
-# 扬声器（hw:0,1）的流图为拉取模式（audio/tplg-speaker-pull-mode.py），按crdroid-patches:patches/hardware-interfaces/0017
-# 单独设为2个period（2×240帧=10ms）：DSP每1 ms自行读取，欠载时ALSA报XRUN。拉取模式另需内核
-# linux-patches:patches/audio/0015–0018，以及primary output的AUDIO_OUTPUT_FLAG_FAST（HAL据此以SCHED_FIFO运行写入线程）。
+# 播放方向ALSA缓冲period数，录音保持默认4个，由crdroid-patches:patches/hardware-interfaces/0011、0017读取。
+# 有线耳机（hw:0,0）与扬声器（hw:0,1）的流图均为拉取模式（audio/tplg-speaker-pull-mode.py），各自设为4个period
+# （4×96帧=8ms）：DSP每1ms自行读取，欠载时ALSA报XRUN；更少的2–3个2ms period（4–6ms）在实机游戏中会欠载爆音。
+# DisplayPort（hw:0,4、hw:0,5）保持写入模式（240帧步长），全局设为4个period（4×240帧=20ms）以在2ms分片写入下
+# 保留充足的DSP排队余量（有线耳机与扬声器另由out_period_count.0.0、0.1设定，调整全局值对两者无效）。
+# 拉取模式另需内核linux-patches:patches/audio/0015–0019，以及primary output的AUDIO_OUTPUT_FLAG_FAST
+# （HAL据此以SCHED_FIFO运行写入线程）。
 PRODUCT_VENDOR_PROPERTIES += \
-    ro.vendor.audio.primary.out_period_count=3 \
-    ro.vendor.audio.primary.out_period_count.0.1=2
+    ro.vendor.audio.primary.out_period_count=4 \
+    ro.vendor.audio.primary.out_period_count.0.0=4 \
+    ro.vendor.audio.primary.out_period_count.0.1=4
 
 # 扬声器低音处理钩子（speakerfx/README.md）：经crdroid-patches:patches/hardware-interfaces/0009在写入ALSA前调用，
 # 覆盖无法挂载会话音效的FAST轨；仅在扬声器增强开启且未使用Histen时生效。
