@@ -12,7 +12,7 @@ ThinkPad X13s one, byte for byte; these versions are known:
 - audioreach-topology fe7d4c4, prebuilt/qcom/sc8280xp/LENOVO/21BX/audioreach-tplg.bin,
   without DisplayPort graphs.
 
-The 466e500d topology after audio/tplg-speaker-pull-mode.py (speaker in pull mode) is known
+The 466e500d topology after audio/tplg-speaker-pull-mode.py (speaker, or speaker + headphones, in pull mode) is known
 too: the two scripts change different bytes and run in either order.
 
 In the source the byte is the max-channels argument of STREAM_SG_PCM_ADD for
@@ -36,6 +36,9 @@ KNOWN = (
     ("72552a5cba7034efb67ddd44f222f02caf2a169b183daa2b6c8562e9ef1b5b50",
      "8dc7d888fcaa3294c9e34376e3d55f1b5fc3f4f314aab5fccb05885ac62be103",
      26392, "linux-firmware 466e500d, with DisplayPort, speaker in pull mode"),
+    ("ab49002fdede081a8c2f40af958220b0a68570a880dfd25e91bcddd74d3bd5b5",
+     "071b385d55b89e9a6b7e5138a2d383a3dce3510493f086eac02dd2b4d85a9e0e",
+     26392, "linux-firmware 466e500d, with DisplayPort, speaker and headphones in pull mode"),
 )
 
 
