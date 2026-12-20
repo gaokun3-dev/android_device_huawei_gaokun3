@@ -2,24 +2,25 @@
 
 CatShare实现了互传联盟的协议，可与小米、OPPO、vivo、荣耀等品牌的设备互传文件和文本。华为分享使用另一套协议，不在支持范围内。
 
-APK取自[gaokun3-dev/CatShare](https://github.com/gaokun3-dev/CatShare)的GitHub Release（`gaokun3`分支）。该分支在上游[kmod-midori/CatShare](https://github.com/kmod-midori/CatShare)的基础上加入了以下改动，均已向上游提交：
+APK取自[gaokun3-dev/CatShare](https://github.com/gaokun3-dev/CatShare)的GitHub Release（`gaokun3`分支）。该分支在上游[kmod-midori/CatShare](https://github.com/kmod-midori/CatShare) `v1.6`的基础上加入了以下改动：
 
-| 改动 | 上游PR |
+| 改动 | 上游状态 |
 |---|---|
-| 作为特权应用时通过`WifiP2pManager.requestDeviceInfo()`获取P2P设备地址。本机没有`p2p0`网卡，`NetworkInterface`也无法向应用返回硬件地址，不加此改动时无法发送 | [#57](https://github.com/kmod-midori/CatShare/pull/57) |
-| 接收完成后发送端断开连接时，不再误报“接收中断” | [#58](https://github.com/kmod-midori/CatShare/pull/58) |
-| 修复`lintRelease`报告的两处错误，否则Release工作流无法完成 | [#59](https://github.com/kmod-midori/CatShare/pull/59) |
+| 作为特权应用时通过`WifiP2pManager.requestDeviceInfo()`获取P2P设备地址。本机没有`p2p0`网卡，`NetworkInterface`也无法向应用返回硬件地址，不加此改动时无法发送 | [#57](https://github.com/kmod-midori/CatShare/pull/57)（已合入） |
+| 接收完成后发送端断开连接时，不再误报“接收中断” | [#58](https://github.com/kmod-midori/CatShare/pull/58)（已合入） |
+| 修复`lintRelease`报告的两处错误，否则Release工作流无法完成 | [#59](https://github.com/kmod-midori/CatShare/pull/59)（已合入） |
+| 未在应用内自定义设备名时，默认读取系统设备名（`Settings.Global.DEVICE_NAME`，依次回退至`Build.MODEL`与原默认值），仅在用户修改设备名后写入偏好设置 | 暂未提交上游 |
 
 | 项目 | 说明 |
 |---|---|
-| 版本 | 1.6-gk3.1（tag `v1.6-gk3.1`，提交`168a8be`） |
+| 版本 | 1.6-gk3.2（tag `v1.6-gk3.2`，提交`12702ae`） |
 | 文件 | `app-release.apk` → 本目录`CatShare.apk`（不入库，`.gitignore`） |
-| 大小 | 11,214,617字节 |
-| sha256 | `aa653b6441eef942664ce8390667fbc4364aa79b94e98d2c3e07ceb8f3e90778`（入库校验文件`CatShare.apk.sha256`） |
+| 大小 | 11,214,621字节 |
+| sha256 | `6f94676bbeb5cb839e4502a4c7f5744cfc74cab639904196f21ef2c2db7fe987`（入库校验文件`CatShare.apk.sha256`） |
 | 下载地址 | 入库文件`CatShare.apk.url`，供构建流水线读取 |
 | 签名 | AOSP测试密钥`testkey`（与本ROM其余以测试密钥签名的组件一致）。上游与F-Droid版本的签名不同，无法覆盖安装；用户此前自行安装的上游版本（包名相同），会在升级后首次开机时被系统连同数据一并删除 |
 | 许可证 | MIT |
-| 源码 | <https://github.com/gaokun3-dev/CatShare/tree/v1.6-gk3.1> |
+| 源码 | <https://github.com/gaokun3-dev/CatShare/tree/v1.6-gk3.2> |
 
 下载与校验：
 
