@@ -4,6 +4,7 @@
 #include "Npu.h"
 #include "Vision.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -29,6 +30,15 @@ struct Probe {
     float live = -1.f;
 };
 
+struct DetectResult {
+    bool found = false;
+    bool error = false;
+    int rotation = 0;        // 帧顺时针转多少度后人脸正立（0/90/180/270）
+    float score = 0.f;       // SCRFD检测置信度
+    FaceGeometry geometry;   // 正立图像坐标下的姿态估计
+    float brightness = 0.f;  // 人脸框内亮度均值（0..255）
+};
+
 struct ModelPaths {
     std::string detector, recognizer;
     // 活体模型（放大2.7倍与4.0倍取块的两个MiniFASNet）；为空时不做活体判断。
@@ -45,6 +55,9 @@ class Engine {
     // 处理一帧。只有kGood的帧带有特征；wantCrop时同时保存对齐后的人脸，wantLive时计算活体分数。
     // enrolling时放宽姿态门槛：录入要采侧脸与抬头、低头的样本。
     FrameQuality process(const YuvFrame& frame, bool wantCrop, bool wantLive, Probe* probe, bool enrolling = false);
+    // 仅运行检测器（供AttentionService与RotationResolverService使用），不执行识别与活体，
+    // 也不改写人脸解锁的lastRotation_。
+    DetectResult detectOnly(const YuvFrame& frame, const std::array<int, 4>& rotationOrder, float minScore = 0.55f);
     // 由录入时保存的对齐人脸（Probe::crop）重新计算特征，用于更换识别模型之后。
     bool embed(const std::vector<uint8_t>& crop, std::vector<float>* embedding);
     // 操作进行期间提高HTP的性能档。
@@ -54,7 +67,7 @@ class Engine {
 
   private:
     enum class Found { kNone, kFace, kError };
-    Found detect(const YuvFrame& frame, int rotation, Detection* best);
+    Found detect(const YuvFrame& frame, int rotation, float minScore, Detection* best);
     // NPU推理失败：记录日志并标记为未就绪。
     void fail(const char* what, const std::string& err);
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  gaokun3扩展框架兼容性矩阵：声明系统服务可选使用的vendor.gaokun3.facesense接口，
+  使check_vintf认可face-gaokun3.xml中暴露的IFaceSense/default实例，同时在未编入人脸模型时不阻塞构建。
+-->
+<compatibility-matrix version="2.0" type="framework">
+    <hal format="aidl" optional="true">
+        <name>vendor.gaokun3.facesense</name>
+        <version>1</version>
+        <interface>
+            <name>IFaceSense</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</compatibility-matrix>

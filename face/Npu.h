@@ -41,6 +41,7 @@ class Npu {
 
   private:
     bool createDevice(std::string* err);
+    void closeLocked();
     std::string errStr(Qnn_ErrorHandle_t e) const;
 
     std::mutex mutex_;

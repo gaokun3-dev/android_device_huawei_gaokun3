@@ -10,7 +10,7 @@
 | `Npu.{h,cpp}` | 经QNN加载上下文模型并在HTP上推理，操作期间提高HTP性能档 |
 | `Camera.{h,cpp}` | vendor版NDK相机：打开前摄，AImageReader输出640x480的YUV |
 | `Store.{h,cpp}` | 每个用户的人脸库 |
-| `face.mk` | 编入HAL与人脸特性 |
+| `face.mk` | 编入HAL、人脸特性与系统侧人脸感知服务（`facesense/`） |
 | [`prebuilt/`](prebuilt/README.md) | 四个模型的说明（模型由vendor仓库提供）：来源、转换方法、精度 |
 
 ## 能力边界
@@ -62,7 +62,7 @@
 
 ## 运行环境
 
-- **进程**：`vendor.face-gaokun3`，用户system，开机启动并常驻（`face-gaokun3.rc`）。先注册服务，再在后台加载模型，约0.2秒；加载失败时每次操作前重试。
+- **进程**：`vendor.face-gaokun3`，用户system，开机启动并常驻（`face-gaokun3.rc`）。除`IFace/default`外同时注册`vendor.gaokun3.facesense.IFaceSense/default`供[`../facesense/`](../facesense/README.md)复用NPU检测器；先注册服务再在后台加载模型，加载失败时生物识别操作直接重试、`IFaceSense`触发后台冷却重载。
 - **NPU**：与降噪服务共用QNN运行库（QAIRT 2.43）、自编的`libcdsprpc`与CDSP外壳（[`../denoise/`](../denoise/README.md)）。QNN不认识本机的soc_id，由`denoise/service/socid_override.c`在本进程内作答。推理失败时（例如CDSP重启后原有会话失效）当前操作以`HW_UNAVAILABLE`结束，下一次操作前重新加载模型；活体推理失败的帧不会只凭相似度被接受。
 - **相机**：经cameraserver的vendor接口打开前摄，不直接访问相机设备节点；其他应用占用前摄时报告`HW_UNAVAILABLE`。
 - **SELinux**：平台定义的`hal_face_default`域，设备侧规则见[`../sepolicy/hal_face_gaokun3.te`](../sepolicy/hal_face_gaokun3.te)。

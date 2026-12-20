@@ -292,6 +292,34 @@ void testBrightnessAndVectors() {
     EXPECT_NEAR(cosine(v, {1, 0, 0}), -1, 0);
 }
 
+void testFaceSenseHelpers() {
+    // I420解包：320x240紧排平面校验与越界拒绝。
+    const int w = 320, h = 240;
+    const size_t yN = size_t(w) * h, uvN = size_t(w / 2) * (h / 2);
+    std::vector<uint8_t> buf(yN + 2 * uvN);
+    for (size_t i = 0; i < yN; i++) buf[i] = uint8_t(i % 251);
+    for (size_t i = 0; i < uvN; i++) buf[yN + i] = 100, buf[yN + uvN + i] = 156;
+    YuvFrame out;
+    EXPECT(unpackI420(w, h, buf, &out));
+    EXPECT(out.width == w && out.height == h && out.yStride == w && out.uvStride == w / 2 && out.uvPixelStride == 1);
+    EXPECT(out.y[123] == uint8_t(123 % 251) && out.u[0] == 100 && out.v[uvN - 1] == 156);
+    // 奇数尺寸也按(w+1)/2与(h+1)/2解包。
+    std::vector<uint8_t> odd(65 * 65 + 2 * 33 * 33, 42);
+    EXPECT(unpackI420(65, 65, odd, &out));
+    EXPECT(out.uvStride == 33);
+    // 异常尺寸或长度不匹配必须拒绝。
+    EXPECT(!unpackI420(63, 240, buf, &out));
+    EXPECT(!unpackI420(641, 240, buf, &out));
+    buf.pop_back();
+    EXPECT(!unpackI420(w, h, buf, &out));
+
+    // 旋转尝试顺序整理：保留优先顺序、去重、过滤非法角并补齐四向。
+    const auto o1 = sanitizeRotationOrder({270, 90, 270, 45, -90, 360});
+    EXPECT(o1[0] == 270 && o1[1] == 90 && o1[2] == 0 && o1[3] == 180);
+    const auto o2 = sanitizeRotationOrder({});
+    EXPECT(o2[0] == 0 && o2[1] == 90 && o2[2] == 180 && o2[3] == 270);
+}
+
 }  // namespace
 
 int main() {
@@ -305,6 +333,7 @@ int main() {
     testIsUpright();
     testRotationConsistency();
     testBrightnessAndVectors();
+    testFaceSenseHelpers();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

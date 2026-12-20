@@ -10,6 +10,7 @@
 #include <aidl/android/hardware/biometrics/face/BnFace.h>
 #include <aidl/android/hardware/biometrics/face/BnSession.h>
 #include <aidl/android/hardware/security/sharedsecret/ISharedSecret.h>
+#include <aidl/vendor/gaokun3/facesense/BnFaceSense.h>
 #include <android-base/logging.h>
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
@@ -75,13 +76,75 @@ struct Paths {
 
 // 相机与NPU在所有会话间共用，同一时间只有一个操作使用。
 struct Hardware {
+    static constexpr auto kAsyncReloadCooldown = 5s;
+
     Paths paths;
-    std::mutex mutex;
+    std::timed_mutex mutex;
     gf::Engine engine;
     gf::Camera camera;
+
+    Hardware() : reloadWorker_([this] { reloadLoop(); }) {}
+    ~Hardware() {
+        {
+            std::lock_guard lk(reloadMu_);
+            reloadStop_ = true;
+        }
+        reloadCv_.notify_all();
+        if (reloadWorker_.joinable()) reloadWorker_.join();
+    }
+    Hardware(const Hardware&) = delete;
+    Hardware& operator=(const Hardware&) = delete;
+
     bool ready(std::string* err) {
         return engine.init(paths.qnnLibDir, {paths.detector, paths.recognizer, paths.livenessV2, paths.livenessV1se}, err);
     }
+
+    // 触发后台异步加载/重载（供启动预热与FaceSense使用）；非immediate调用受冷却节流，
+    // 避免CDSP异常期间频繁尝试加载拖慢系统。生物识别解锁/录入仍走ready()直接加载。
+    void requestAsyncReload(bool immediate = false) {
+        {
+            std::lock_guard lk(reloadMu_);
+            if (reloadInFlight_ || reloadWanted_) return;
+            const auto now = Clock::now();
+            if (!immediate && lastReloadAttempt_ != Clock::time_point::min() &&
+                now - lastReloadAttempt_ < kAsyncReloadCooldown) {
+                return;
+            }
+            reloadWanted_ = true;
+        }
+        reloadCv_.notify_one();
+    }
+
+  private:
+    void reloadLoop() {
+        for (;;) {
+            {
+                std::unique_lock lk(reloadMu_);
+                reloadCv_.wait(lk, [this] { return reloadStop_ || reloadWanted_; });
+                if (reloadStop_) return;
+                reloadWanted_ = false;
+                reloadInFlight_ = true;
+                lastReloadAttempt_ = Clock::now();
+            }
+            {
+                std::lock_guard lock(mutex);
+                std::string err;
+                if (!ready(&err)) LOG(ERROR) << "Face engine async init failed: " << err;
+            }
+            {
+                std::lock_guard lk(reloadMu_);
+                reloadInFlight_ = false;
+            }
+        }
+    }
+
+    std::mutex reloadMu_;
+    std::condition_variable reloadCv_;
+    bool reloadWanted_ = false;
+    bool reloadStop_ = false;
+    bool reloadInFlight_ = false;
+    Clock::time_point lastReloadAttempt_ = Clock::time_point::min();
+    std::thread reloadWorker_;
 };
 
 // 判定门槛（余弦相似度）。w600k_r50（a8w8量化）在LFW全集4170万对冒名比对中，误识率1e-6对应约0.47，
@@ -878,6 +941,74 @@ class Face final : public BnFace {
     std::shared_ptr<gaokun3::Challenges> challenges_ = std::make_shared<gaokun3::Challenges>();
 };
 
+// 面向系统侧AttentionService与RotationResolverService的轻量人脸检测接口：
+// 共用同一进程内已加载的SCRFD-10G上下文，避免额外占用CDSP会话与内存；
+// 生物识别操作进行期间立即返回STATUS_BUSY，不阻塞人脸解锁与录入。
+class FaceSense final : public ::aidl::vendor::gaokun3::facesense::BnFaceSense {
+  public:
+    explicit FaceSense(std::shared_ptr<Hardware> hw) : hw_(std::move(hw)) {}
+
+    ScopedAStatus detectFace(int32_t width, int32_t height, const std::vector<uint8_t>& i420,
+                             const std::vector<int32_t>& preferredRotations,
+                             ::aidl::vendor::gaokun3::facesense::FaceSenseResult* out) override {
+        using ::aidl::vendor::gaokun3::facesense::FaceSenseResult;
+        *out = {};
+        out->status = FaceSenseResult::STATUS_UNAVAILABLE;
+
+        gf::YuvFrame frame;
+        if (!gf::unpackI420(width, height, i420, &frame)) {
+            out->status = FaceSenseResult::STATUS_INVALID_ARG;
+            return ScopedAStatus::ok();
+        }
+        const std::array<int, 4> order = gf::sanitizeRotationOrder(preferredRotations);
+
+        std::unique_lock<std::timed_mutex> lock(hw_->mutex, 50ms);
+        if (!lock.owns_lock()) {
+            out->status = FaceSenseResult::STATUS_BUSY;
+            return ScopedAStatus::ok();
+        }
+        if (!hw_->engine.ready()) {
+            // 不在Binder线程同步重载全部模型，避免阻塞系统超时与人脸解锁；交给后台线程按冷却节流恢复。
+            lock.unlock();
+            hw_->requestAsyncReload(false);
+            out->status = FaceSenseResult::STATUS_UNAVAILABLE;
+            return ScopedAStatus::ok();
+        }
+
+        gf::DetectResult r;
+        {
+            struct VoteGuard {
+                gf::Engine& engine;
+                explicit VoteGuard(gf::Engine& e) : engine(e) { engine.active(true); }
+                ~VoteGuard() { engine.active(false); }
+            } vote(hw_->engine);
+            r = hw_->engine.detectOnly(frame, order);
+        }
+        if (r.error) {
+            lock.unlock();
+            hw_->requestAsyncReload(false);
+            out->status = FaceSenseResult::STATUS_UNAVAILABLE;
+            return ScopedAStatus::ok();
+        }
+        out->status = FaceSenseResult::STATUS_OK;
+        out->detected = r.found;
+        if (r.found) {
+            const float refDim = float(std::max(width, height));
+            out->rotationDegrees = r.rotation;
+            out->score = r.score;
+            out->eyeDistanceRatio = r.geometry.eyeDistance / refDim;
+            out->yaw = r.geometry.yaw;
+            out->pitch = r.geometry.pitch;
+            out->roll = r.geometry.roll;
+            out->brightness = r.brightness;
+        }
+        return ScopedAStatus::ok();
+    }
+
+  private:
+    std::shared_ptr<Hardware> hw_;
+};
+
 }  // namespace aidl::android::hardware::biometrics::face
 
 #ifndef GAOKUN3_FACE_NO_MAIN
@@ -902,13 +1033,14 @@ int main(int argc, char** argv) {
     auto hal = ndk::SharedRefBase::make<Face>(hw, [keys](gaokun3::AuthKey* key) { return keys->get(key); });
     const std::string name = std::string(Face::descriptor) + "/" + instance;
     CHECK(AServiceManager_addService(hal->asBinder().get(), name.c_str()) == STATUS_OK);
+    auto sense = ndk::SharedRefBase::make<FaceSense>(hw);
+    const std::string senseName = std::string(FaceSense::descriptor) + "/" + instance;
+    if (AServiceManager_addService(sense->asBinder().get(), senseName.c_str()) != STATUS_OK) {
+        LOG(ERROR) << "Failed to register " << senseName << "; FaceSense disabled";
+    }
     // 先注册再加载模型：FaceService开机时等待本服务。模型随后在后台加载，第一次认证通常不必等待；
-    // 加载与操作共用硬件锁，失败时每次操作前重试。
-    std::thread([hw] {
-        std::lock_guard lock(hw->mutex);
-        std::string err;
-        if (!hw->ready(&err)) LOG(ERROR) << "Face engine not ready at start: " << err;
-    }).detach();
+    // 加载与操作共用硬件锁，失败时由生物识别操作或FaceSense冷却重载恢复。
+    hw->requestAsyncReload(true);
     ABinderProcess_joinThreadPool();
     return 1;
 }

@@ -19,13 +19,20 @@ constexpr float kMinDetectScore = 0.6f;
 
 bool Engine::init(const std::string& libDir, const ModelPaths& models, std::string* err) {
     if (ready()) return true;
+    auto abortInit = [&]() {
+        det_ = rec_ = live_[0] = live_[1] = -1;
+        for (int s = 0; s < 3; s++) scoreOut_[s] = boxOut_[s] = kpsOut_[s] = -1;
+        npu_.close();
+        return false;
+    };
+    det_ = rec_ = live_[0] = live_[1] = -1;
+    for (int s = 0; s < 3; s++) scoreOut_[s] = boxOut_[s] = kpsOut_[s] = -1;
     npu_.close();
-    live_[0] = live_[1] = -1;
-    if (!npu_.open(libDir, err)) return false;
+    if (!npu_.open(libDir, err)) return abortInit();
     det_ = npu_.load(models.detector, err);
-    if (det_ < 0) return false;
+    if (det_ < 0) return abortInit();
     rec_ = npu_.load(models.recognizer, err);
-    if (rec_ < 0) { det_ = -1; return false; }
+    if (rec_ < 0) return abortInit();
     if (!models.livenessV2.empty() && !models.livenessV1se.empty()) {
         const std::string* paths[2] = {&models.livenessV2, &models.livenessV1se};
         for (int i = 0; i < 2; i++) {
@@ -34,8 +41,7 @@ bool Engine::init(const std::string& libDir, const ModelPaths& models, std::stri
                 npu_.inputSize(live_[i], 0) != size_t(3) * kLiveSize * kLiveSize || npu_.outputCount(live_[i]) != 1 ||
                 npu_.outputSize(live_[i], 0) != 3) {
                 if (err->empty()) *err = "unexpected liveness model shape";
-                det_ = rec_ = live_[0] = live_[1] = -1;
-                return false;
+                return abortInit();
             }
         }
         liveIn_.resize(size_t(3) * kLiveSize * kLiveSize);
@@ -46,8 +52,7 @@ bool Engine::init(const std::string& libDir, const ModelPaths& models, std::stri
         npu_.inputSize(rec_, 0) != size_t(3) * kAlignSize * kAlignSize || npu_.outputCount(rec_) != 1 ||
         npu_.outputSize(rec_, 0) != kEmbeddingSize) {
         *err = "unexpected model shapes";
-        det_ = rec_ = -1;
-        return false;
+        return abortInit();
     }
     // 输出形状为[N, 1]（分数）、[N, 4]（框）、[N, 10]（关键点），N由步长决定。只看元素个数会
     // 混淆：步长8的分数与步长16的框都是3200个元素。
@@ -66,8 +71,7 @@ bool Engine::init(const std::string& libDir, const ModelPaths& models, std::stri
     for (int s = 0; s < 3; s++)
         if (scoreOut_[s] < 0 || boxOut_[s] < 0 || kpsOut_[s] < 0) {
             *err = "detector outputs do not match SCRFD";
-            det_ = rec_ = -1;
-            return false;
+            return abortInit();
         }
     detIn_.resize(size_t(3) * kDetSize * kDetSize);
     recIn_.resize(size_t(3) * kAlignSize * kAlignSize);
@@ -79,7 +83,7 @@ void Engine::fail(const char* what, const std::string& err) {
     det_ = rec_ = live_[0] = live_[1] = -1;
 }
 
-Engine::Found Engine::detect(const YuvFrame& frame, int rotation, Detection* best) {
+Engine::Found Engine::detect(const YuvFrame& frame, int rotation, float minScore, Detection* best) {
     const Upright up{rotation, frame.width, frame.height};
     const float scale = makeDetInput(frame, up, detIn_.data());
     std::string err;
@@ -93,12 +97,37 @@ Engine::Found Engine::detect(const YuvFrame& frame, int rotation, Detection* bes
         o.boxes[s] = outs_[size_t(boxOut_[s])].data();
         o.kps[s] = outs_[size_t(kpsOut_[s])].data();
     }
-    std::vector<Detection> dets = decodeDetections(o, kMinDetectScore);
+    std::vector<Detection> dets = decodeDetections(o, minScore);
     const int i = largestFace(dets);
     if (i < 0) return Found::kNone;
     *best = dets[size_t(i)];
     scaleDetection(best, scale);
     return Found::kFace;
+}
+
+DetectResult Engine::detectOnly(const YuvFrame& frame, const std::array<int, 4>& rotationOrder, float minScore) {
+    DetectResult res;
+    if (det_ < 0) {
+        res.error = true;
+        return res;
+    }
+    for (int rotation : rotationOrder) {
+        Detection d;
+        const Found r = detect(frame, rotation, minScore, &d);
+        if (r == Found::kError) {
+            res.error = true;
+            return res;
+        }
+        if (r == Found::kNone || !isUpright(d)) continue;
+        const Upright up{rotation, frame.width, frame.height};
+        res.found = true;
+        res.rotation = rotation;
+        res.score = d.score;
+        res.geometry = faceGeometry(d);
+        res.brightness = faceBrightness(frame, up, d);
+        return res;
+    }
+    return res;
 }
 
 FrameQuality Engine::process(const YuvFrame& frame, bool wantCrop, bool wantLive, Probe* p, bool enrolling) {
@@ -112,7 +141,7 @@ FrameQuality Engine::process(const YuvFrame& frame, bool wantCrop, bool wantLive
     for (int k = 0; k < 4 && !found; k++) {
         const int rotation = (lastRotation_ + 90 * k) % 360;
         Detection d;
-        const Found r = detect(frame, rotation, &d);
+        const Found r = detect(frame, rotation, kMinDetectScore, &d);
         if (r == Found::kError) return FrameQuality::kError;
         if (r == Found::kNone || !isUpright(d)) continue;
         p->face = d;

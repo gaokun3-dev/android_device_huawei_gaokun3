@@ -48,6 +48,7 @@ cc_binary {
         "android.hardware.common-V2-ndk",
         "android.hardware.keymaster-V4-ndk",
         "android.hardware.security.sharedsecret-V1-ndk",
+        "vendor.gaokun3.facesense-V1-ndk",
     ],
     // socid_override.c自己定义了带强化检查的open变体。它与降噪服务共用，编译选项也与之相同（不加-Werror）。
     conlyflags: [
