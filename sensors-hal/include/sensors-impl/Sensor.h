@@ -18,6 +18,8 @@
 
 #include <aidl/android/hardware/sensors/BnSensors.h>
 
+#include "DeviceOrientationFilter.h"
+
 namespace aidl {
 namespace android {
 namespace hardware {
@@ -45,7 +47,7 @@ class Sensor {
     virtual ~Sensor();
 
     const SensorInfo& getSensorInfo() const;
-    void batch(int64_t samplingPeriodNs);
+    virtual void batch(int64_t samplingPeriodNs);
     virtual void activate(bool enable);
     ndk::ScopedAStatus flush();
 
@@ -137,6 +139,21 @@ class LightSensor : public OnChangeSensor {
   protected:
     virtual std::vector<Event> readEvents() override;
     virtual void readEventPayload(EventPayload& payload) override;
+};
+
+class DeviceOrientationSensor : public Sensor {
+  public:
+    DeviceOrientationSensor(int32_t sensorHandle, ISensorsEventCallback* callback);
+
+    void activate(bool enable) override;
+    void batch(int64_t samplingPeriodNs) override;
+
+  protected:
+    std::vector<Event> readEvents() override;
+    void readEventPayload(EventPayload& payload) override;
+
+  private:
+    gaokun3::DeviceOrientationFilter mFilter;
 };
 
 class ProximitySensor : public OnChangeSensor {

@@ -38,6 +38,7 @@ class SscHub {
     // 由Sensor::activate调用以更新订阅意向，由读线程在同一SscClient上执行
     // EnableContinuous/Disable；无订阅者时停用流以允许SLPI进入休眠。
     void SetAccelWanted(bool on);
+    void SetOrientWanted(bool on);
     void SetGyroWanted(bool on);
     void SetLightWanted(bool on);
 
@@ -58,6 +59,7 @@ class SscHub {
     std::mutex m_;
     std::condition_variable cv_;   // want_*变化时唤醒空闲的读线程
     bool want_accel_ = false;      // 以下状态与缓存均由m_保护
+    bool want_orient_ = false;     // 设备方向传感器对accel的订阅计数位
     bool want_gyro_ = false;
     bool want_light_ = false;
     Sample accel_;

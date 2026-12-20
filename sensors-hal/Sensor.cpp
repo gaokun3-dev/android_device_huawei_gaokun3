@@ -350,6 +350,64 @@ std::vector<Event> LightSensor::readEvents() {
     return OnChangeSensor::readEvents();
 }
 
+DeviceOrientationSensor::DeviceOrientationSensor(int32_t sensorHandle,
+                                                 ISensorsEventCallback* callback)
+    : Sensor(callback) {
+    mSensorInfo.sensorHandle = sensorHandle;
+    mSensorInfo.name = "SH3001 Device Orientation";
+    mSensorInfo.vendor = "Huawei (via Qualcomm SSC)";
+    mSensorInfo.version = 1;
+    mSensorInfo.type = SensorType::DEVICE_ORIENTATION;
+    mSensorInfo.typeAsString = "";
+    mSensorInfo.maxRange = 3.0f;
+    mSensorInfo.resolution = 1.0f;
+    mSensorInfo.power = 0.001f;
+    // on-change传感器的对外延迟报0；内部轮询周期固定为20 ms以匹配SSC的50 Hz加速度流。
+    mSensorInfo.minDelayUs = 0;
+    mSensorInfo.maxDelayUs = 0;
+    mSensorInfo.fifoReservedEventCount = 0;
+    mSensorInfo.fifoMaxEventCount = 0;
+    mSensorInfo.requiredPermission = "";
+    mSensorInfo.flags = static_cast<uint32_t>(SensorInfo::SENSOR_FLAG_BITS_ON_CHANGE_MODE);
+    mSamplingPeriodNs = 20 * 1000 * 1000LL;
+}
+
+void DeviceOrientationSensor::activate(bool enable) {
+    std::unique_lock<std::mutex> lock(mRunMutex);
+    if (mIsEnabled == enable) return;
+    mIsEnabled = enable;
+    mFilter.reset(true);
+    gaokun3::SscHub::Get().SetOrientWanted(enable);
+    mWaitCV.notify_all();
+}
+
+void DeviceOrientationSensor::batch(int64_t /*samplingPeriodNs*/) {
+    // 无论上层为on-change传感器传入何种周期，内部始终按50 Hz取加速度样本做滤波。
+    std::unique_lock<std::mutex> lock(mRunMutex);
+    mSamplingPeriodNs = 20 * 1000 * 1000LL;
+    mWaitCV.notify_all();
+}
+
+void DeviceOrientationSensor::readEventPayload(EventPayload& payload) {
+    payload.set<EventPayload::Tag::scalar>(static_cast<float>(mFilter.lastReported()));
+}
+
+std::vector<Event> DeviceOrientationSensor::readEvents() {
+    const gaokun3::Sample s = gaokun3::SscHub::Get().Accel();
+    if (!s.valid) return {};
+    const int64_t nowNs = ::android::elapsedRealtimeNano();
+    // 与AccelSensor一致，将芯片竖屏坐标系换算至屏幕自然横屏坐标系。
+    const int rot = mFilter.update(nowNs, -s.v[1], s.v[0], s.v[2]);
+    if (rot < 0) return {};
+
+    Event ev;
+    ev.sensorHandle = mSensorInfo.sensorHandle;
+    ev.sensorType = mSensorInfo.type;
+    ev.timestamp = nowNs;
+    ev.payload.set<EventPayload::Tag::scalar>(static_cast<float>(rot));
+    return {ev};
+}
+
 ProximitySensor::ProximitySensor(int32_t sensorHandle, ISensorsEventCallback* callback)
     : OnChangeSensor(callback) {
     mSensorInfo.sensorHandle = sensorHandle;

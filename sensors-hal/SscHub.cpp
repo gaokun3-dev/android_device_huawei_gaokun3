@@ -95,6 +95,15 @@ void SscHub::SetAccelWanted(bool on) {
     cv_.notify_all();
 }
 
+void SscHub::SetOrientWanted(bool on) {
+    EnsureStarted();
+    {
+        std::lock_guard<std::mutex> lk(m_);
+        want_orient_ = on;
+    }
+    cv_.notify_all();
+}
+
 void SscHub::SetGyroWanted(bool on) {
     EnsureStarted();
     {
@@ -207,7 +216,7 @@ void SscHub::ReaderLoop() {
             bool want_accel, want_gyro, want_light;
             {
                 std::lock_guard<std::mutex> lk(m_);
-                want_accel = want_accel_ && has_accel;
+                want_accel = (want_accel_ || want_orient_) && has_accel;
                 want_gyro = want_gyro_ && has_gyro;
                 want_light = want_light_ && has_light;
                 // 停用流时清空缓存样本，避免下次使能新数据到达前上报陈旧值（如残留角速度）。
@@ -258,7 +267,7 @@ void SscHub::ReaderLoop() {
                 asked_recovery = false;
                 std::unique_lock<std::mutex> lk(m_);
                 cv_.wait(lk, [&]() {
-                    return stop_ || (want_accel_ && has_accel) ||
+                    return stop_ || ((want_accel_ || want_orient_) && has_accel) ||
                            (want_gyro_ && has_gyro) || (want_light_ && has_light);
                 });
                 continue;
