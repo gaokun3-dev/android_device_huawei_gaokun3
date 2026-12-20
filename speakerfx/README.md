@@ -18,7 +18,7 @@
 | 文件 / 补丁 | 职责说明 |
 |---|---|
 | `crdroid-patches:patches/hardware-interfaces/0009-audio-aidl-primary-playback-hook.patch`（及`crdroid-tree-fixes.py`） | 在`StreamPrimary`开流时按`ro.vendor.audio.primary.playback_hook`动态加载处理库，在每块PCM数据写入ALSA前原地调用处理回调 |
-| `speakerfx.cpp`（`libgaokunspeakerfx.so`） | 钩子入口：识别内置扬声器PCM、轮询属性开关与调参旋钮、管理WSA数字音量余量借还与增益补偿。安装于`/vendor/lib64/soundfx/`（由`crdroid-patches:patches/hardware-interfaces/0005`向音频HAL APEX链接器命名空间放行） |
+| `speakerfx.cpp`、`speakerfx_rt.h`（`libgaokunspeakerfx.so`） | 钩子入口与无阻塞实时处理引擎：识别内置扬声器PCM、后台线程轮询属性与管理WSA数字音量借还、8ms余弦交叉淡变与静音跳过，并通过可选符号`playback_hook_latency_frames()`无锁上报当前3ms（144帧）前瞻延迟（配合`crdroid-patches:patches/hardware-interfaces/0019`纳入音频HAL延迟与播放位置修正）。安装于`/vendor/lib64/soundfx/`（由`0005`放行） |
 | `echo_reference.h` | 无锁扬声器回声参考环形缓冲接口（`playback_hook_echo_reference()`），供[`micarray/`](../micarray/README.md)通话AEC3读取远端参考信号 |
 | `bass_chain.h` | DSP信号处理核心实现 |
 | `bass_chain_coeffs.h`、`gen_bass_coeffs.py` | 虚拟低音谐波生成所用的90°全通移相网络系数及其确定性生成脚本（依赖`numpy`与`scipy`） |
@@ -54,13 +54,17 @@
 | `...bass.lowsub` | `10` dB（`-99`–`12`，`≤-60`=切除） | 二次分频拐点（50 Hz）以下的提升量（限制超低频冲程以防右声道破音） |
 | `...bass.trim` | `-3` dB（`-12`–`0`） | 基本组固定衰减量，为低音组预留固定动态余量 |
 | `...bass.harm` | `-9` dB（`-99`–`0`，`≤-60`=关闭） | 2–4次谐波（虚拟低音）混入电平 |
-| `...bass.lc` | `0.15`（`0`–`1`，`0`=关闭） | 等响度补偿斜率：节目电平每低于`-15 dBFS` 1 dB时额外增加的低频增益（dB） |
+| `...bass.lc` | `0.15`（`0`–`1`，`0`=关闭） | 等响度补偿斜率：节目电平每低于`-19 dBFS`（`lcRefDb`，配合两段式扬声器曲线1–12格下移4dB与`+8dB`默认`makeup`）1dB时额外增加的低频增益（dB） |
 | `...bass.lcmax` | `12` dB（`0`–`18`） | 等响度补偿增益上限 |
 | `...bass.mbc` | `1`（`0` / `1`） | 三频段动态均衡（500 Hz / 4 kHz分频，压缩比1.6:1，范围±4 dB，时间常数1.5 s） |
-| `...bass.xtc` | `0.55`（`0`–`0.9`，`0`=关闭） | 侧信号（L−R）跨声道串扰消除强度 |
+| `...bass.mbcalign` | `1`（`0` / `1`） | 为低音组补齐与MBC分频点（500 Hz / 4 kHz）匹配的二阶全通相位对齐 |
+| `...bass.xtc` | `0.80`（`0`–`0.9`，`0`=关闭） | 侧信号（L−R）跨声道串扰消除强度 |
+| `...bass.xtcouter` | `1`（`0` / `1`） | 串扰消除采用外置LR4带限与全通相位对齐（`0`=旧版环内带限） |
 | `...bass.xtcdist` | `30` cm（`15`–`200`） | 串扰消除几何模型的听音距离 |
 | `...bass.xtclo` | `250` Hz（`100`–`2000`） | 串扰消除作用频段下限 |
-| `...bass.makeup` | `+4` dB（`-20`–`12`） | 链内补偿增益（实际生效值会减去借用的混音器数字增益） |
+| `...bass.margin` | `1.0` dB（`0`–`6`，`0`=关闭） | 高音量下为低音组保留的软余量（避免基本组触及天花板时瞬间切断低频） |
+| `...bass.lowceil` | `-4.0` dBFS（`-18.0`–`0.0`，`0`=关闭） | 150Hz以下真实低频独立峰值上限（经全通相位对齐后纳入3ms前瞻保护，防止满格音量下低频冲程触底） |
+| `...bass.makeup` | `+8` dB（`-20`–`12`） | 链内补偿增益（实际生效值会减去借用的混音器数字增益） |
 | `vendor.gaokun3.speakerfx.ref` | 空（非持久） | 设为`1`时进入盲测参考模式：输出同响度、同延迟（3 ms）且经同一限幅器的未增强信号 |
 
 ## 验证与性能开销
@@ -76,4 +80,4 @@ adb shell su -c 'tinymix "WSA_RX0 Digital Volume"'
   - `processing (boost 6 dB)`及周期性`meter: peak in ... out ...`：处理链正在运行。
 - **开销与已知限制**：
   - 处理耗时大致与块长成正比。10 ms块（480帧）、CPU处于低频频点时，每块平均约0.54 ms（峰值约0.66 ms，占实时预算约5.4%）；另一次测量中，5 ms块（240帧）每块平均约0.21 ms（约4.2%），当时未限定CPU频点，两个数字不宜直接比较。
-  - 仅作用于48 kHz立体声S16/S32扬声器流，引入3 ms前瞻延迟；播放途中切换开关或处理方式时会有一次性的缓冲重置微弱咔哒声。
+  - 仅作用于48kHz立体声S16/S32扬声器流，启用处理时引入3ms（144帧）前瞻延迟并经`playback_hook_latency_frames()`无锁上报给音频HAL；播放途中切换开关或调整参数时通过8ms余弦交叉淡变与静音谷值平滑过渡。
