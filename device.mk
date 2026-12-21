@@ -281,6 +281,23 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += \
 PRODUCT_SYSTEM_EXT_PROPERTIES += \
     ro.surface_flinger.supports_background_blur=1
 
+# 启用SurfaceFlinger的WorkDuration模式并仅对120Hz覆写时长（其它刷新率如60Hz及外接非120Hz
+# 高刷DP显示器均回退为SF=vsync-1ms、app=vsync，避免多刷新率相位偏移被压缩或变负）：
+# - late（硬件合成，含DPU内联旋转的横屏游戏）：SF 4.00ms、app 8.33ms（总12.33ms），
+#   自动将应用端BLAST缓冲队列由4块降至3块并缩短呈现等待；
+# - early：SF 4.50ms、app 8.33ms；
+# - earlyGl（客户端GPU合成，如通知栏高斯模糊）：保持AOSP默认7.33ms SF与15.67ms app预算，
+#   不影响.late对应的3块缓冲配置。
+# 注意：启用use_phase_offsets_as_durations后不可再设置任何*_phase_offset_ns属性，否则SF启动会中止。
+PRODUCT_SYSTEM_EXT_PROPERTIES += \
+    debug.sf.use_phase_offsets_as_durations=1 \
+    debug.sf.late.sf.duration.120=4000000 \
+    debug.sf.late.app.duration.120=8333333 \
+    debug.sf.early.sf.duration.120=4500000 \
+    debug.sf.early.app.duration.120=8333333 \
+    debug.sf.earlyGl.sf.duration.120=7333333 \
+    debug.sf.earlyGl.app.duration.120=15666666
+
 # 广色域与HDR（docs/dev/display-color.md）：面板原生接近Display P3，内核在有工厂校准表时按连接器
 # Colorspace属性切换sRGB与P3（缺失校准表时自动退回sRGB）；force_p3_support由crdroid-patches:patches/drm-hwcomposer/0002读取。
 PRODUCT_SYSTEM_EXT_PROPERTIES += \
