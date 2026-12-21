@@ -68,6 +68,13 @@
     <string name="gl_driver_version_apps_title">应用</string>
     <string name="gl_driver_version_no_apps">未找到已安装的应用</string>
 
+    <!-- 传感器方向兼容（PortraitSensorsSettingsActivity） -->
+    <string name="portrait_sensors_title">传感器方向兼容</string>
+    <string name="portrait_sensors_summary">向所选应用按竖屏方向报告运动传感器</string>
+    <string name="portrait_sensors_intro">部分游戏假定设备默认方向为竖屏，在本机横屏游玩时陀螺仪等传感器的X/Y轴会对调。为应用开启后，将向该应用按竖屏方向报告运动传感器数据。更改此设置将关闭该应用，并在应用下次打开时生效。</string>
+    <string name="portrait_sensors_apps_title">应用</string>
+    <string name="portrait_sensors_no_apps">未找到已安装的应用</string>
+
     <!-- 手写笔设置，注入到“设置→已连接的设备” -->
     <string name="stylus_title">手写笔设置</string>
     <string name="stylus_summary">笔迹平滑和双击笔身</string>

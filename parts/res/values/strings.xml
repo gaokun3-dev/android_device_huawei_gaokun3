@@ -79,6 +79,13 @@
     <string name="gl_driver_version_apps_title">Apps</string>
     <string name="gl_driver_version_no_apps">No installed apps found</string>
 
+    <!-- Sensor orientation compatibility (PortraitSensorsSettingsActivity) -->
+    <string name="portrait_sensors_title">Sensor orientation compatibility</string>
+    <string name="portrait_sensors_summary">Report motion sensors in portrait orientation to selected apps</string>
+    <string name="portrait_sensors_intro">Some games assume the device\'s default orientation is portrait, causing the axes of the gyroscope and other motion sensors to swap in landscape play. When this is enabled for an app, motion sensor data is reported in portrait orientation. Changing this setting closes the app; the change applies the next time the app opens.</string>
+    <string name="portrait_sensors_apps_title">Apps</string>
+    <string name="portrait_sensors_no_apps">No installed apps found</string>
+
     <!-- Stylus settings, injected into Settings → Connected devices -->
     <string name="stylus_title">Stylus settings</string>
     <string name="stylus_summary">Ink smoothing and double-tap on the pen</string>

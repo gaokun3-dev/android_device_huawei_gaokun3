@@ -111,6 +111,15 @@
                 android:targetClass="com.huawei.gaokun3.parts.GlDriverVersionSettingsActivity" />
         </Preference>
         <Preference
+            android:key="portrait_sensors"
+            android:title="@string/portrait_sensors_title"
+            android:summary="@string/portrait_sensors_summary"
+            android:icon="@drawable/ic_portrait_sensors">
+            <intent
+                android:targetPackage="com.huawei.gaokun3.parts"
+                android:targetClass="com.huawei.gaokun3.parts.PortraitSensorsSettingsActivity" />
+        </Preference>
+        <Preference
             android:key="app_kernel"
             android:title="@string/app_kernel_title"
             android:summary="@string/app_kernel_summary"

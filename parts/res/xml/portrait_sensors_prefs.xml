@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用列表由PortraitSensorsSettingsActivity在后台读取后填入portrait_sensors_apps。 -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <Preference
+        android:key="portrait_sensors_intro"
+        android:summary="@string/portrait_sensors_intro"
+        android:selectable="false" />
+    <PreferenceCategory
+        android:key="portrait_sensors_apps"
+        android:title="@string/portrait_sensors_apps_title" />
+</PreferenceScreen>
