@@ -31,6 +31,8 @@ allow hal_face_default gpu_device:chr_file rw_file_perms;
 # Settings回调缓冲释放等通知。
 binder_call(hal_face_default, system_app)
 binder_call(system_app, hal_face_default)
+# 预览缓冲出队时，Settings会把SurfaceFlinger创建的释放栅栏传回人脸HAL。
+allow hal_face_default surfaceflinger:fd use;
 
 # 签发和校验认证令牌用的密钥由本机ISharedSecret各参与方的协商参数推导，做法与指纹HAL相同
 # （hal_fingerprint_gaokun3.te）：须能查找KeyMint与Gatekeeper的ISharedSecret实例。
