@@ -15,7 +15,7 @@
 | [mesa](https://github.com/gaokun3-dev/mesa) | 构建`vulkan.freedreno`的Mesa（Turnip的修正、meson2hermetic配置与生成的`Android.bp`），位于`external/mesa3d` |
 | [linux-patches](https://github.com/gaokun3-dev/linux-patches) | 内核补丁队列与配置脚本 |
 
-本仓库注释与文档中提到的`docs/`、`patches/`、`scripts/`、`manifests/`等路径均指gaokun-android仓库（`vendor/gaokun3-patches/`下的路径与注明crdroid-patches的除外），`installer/`下的路径指installer仓库；`crdroid-patches:patches/<目录>/<编号>`指crdroid-patches仓库中的补丁，`linux-patches:patches/<子系统>/<编号>`指linux-patches仓库中的补丁。
+本仓库注释与文档中提到的`docs/`、`scripts/`、`manifests/`等路径均指gaokun-android仓库（`vendor/gaokun3-patches/`下的路径与注明crdroid-patches的除外），`installer/`下的路径指installer仓库；`crdroid-patches:patches/<目录>/<编号>`指crdroid-patches仓库中的补丁，`linux-patches:patches/<子系统>/<编号>`指linux-patches仓库中的补丁。
 
 ## 目录结构
 
@@ -53,7 +53,7 @@ bash tests/fingerprint/test-transport.sh                # 指纹HAL的Transport�
 
 ## 提交改动
 
-目前设备树的改动仍以PR提交至gaokun-android的`dev`分支，由维护者同步至本仓库；gaokun-android的`dev`分支改用本仓库后，改为直接向本仓库的`lineage-24.0`分支提交PR。
+请直接向本仓库的`lineage-24.0`分支提交PR；合入后在gaokun-android的`manifests/local_manifest_gaokun3.xml`中更新本仓库的锁定提交。
 
 ## 许可
 
