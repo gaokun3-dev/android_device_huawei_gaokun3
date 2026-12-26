@@ -47,6 +47,7 @@ GK3BOOT=<gk3boot仓库> bash tests/boot_control/run.sh   # boot_control HAL；�
 bash tests/postinstall/run.sh                           # OTA postinstall脚本
 bash tests/fingerprint/test-offline.sh                  # 指纹HAL的core与matcher
 bash tests/fingerprint/test-transport.sh                # 指纹HAL的Transport（仅限Linux）
+python3 -I tests/camera/host-bench.py                   # 后摄自动对焦与马达回位时序
 ```
 
 推送与PR时CI执行上述测试，并检查所有XML文件均可解析。人脸HAL另有独立主机测试（`c++ -std=c++17 face/Vision.cpp face/test_vision.cpp && ./a.out`，源码树中可通过`m gaokun3-face-vision-test gaokun3-face-store-test`构建），详见[`face/README.md`](face/README.md)。

@@ -65,3 +65,6 @@ jobs:
         run: |
           bash tests/fingerprint/test-offline.sh
           bash tests/fingerprint/test-transport.sh
+
+      - name: Camera autofocus
+        run: CXX=clang++ python3 -I tests/camera/host-bench.py
