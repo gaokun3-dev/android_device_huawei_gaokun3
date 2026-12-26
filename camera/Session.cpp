@@ -219,7 +219,8 @@ bool Session::init()
 	 */
 	if (facts_.hasAf) {
 		lens_ = std::make_unique<Lens>();
-		if (lens_->open())
+		/* DW9714恢复上电前的码值，从原位置重新测量可避免开相机时先失焦。 */
+		if (lens_->open(false))
 			af_.attach(lens_.get());
 		else {
 			ALOGW("声明了 AF 但打不开 VCM —— 本次会话退化为定焦");
@@ -969,7 +970,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 
 		/* 将AF区域（全视场比例）换算为像素阵列坐标下发硬件对焦统计 */
 		if (afFov_) {
-			float rg[4];
+			auto &rg = p.afWindow;
 			af_.region(rg);
 			const libcamera::Rectangle win(
 				afFov_->x + static_cast<int>(rg[0] * afFov_->width),
@@ -2317,41 +2318,6 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		}
 	}
 
-	/*
-	 * 自动对焦：喂入本帧清晰度并在需要时步进马达（见AutoFocus.cpp）。
-	 * 在回调中写入新位置可确保下一次入队请求的曝光反映新马达位置。
-	 */
-	if (src.data && facts_.hasAf) {
-		/* The RAW frame of the same request, for phase detection. */
-		const libcamera::FrameBuffer *rawFb =
-			rawForPhase_ && af_.wantsRaw() ? req->findBuffer(rawStream_) : nullptr;
-		const uint8_t *rawMap = nullptr;
-		int rawFd = -1;
-		RawFrame raw{};
-		if (rawFb && rawFb->metadata().status == libcamera::FrameMetadata::FrameSuccess &&
-		    !rawFb->planes().empty()) {
-			const auto &rp = rawFb->planes()[0];
-			rawFd = rp.fd.get();
-			rawMap = mapFrame(rawFd, rp.offset + rp.length);
-			if (rawMap && rp.length >= static_cast<size_t>(rawStride_) * rawHeight_) {
-				/* RDI经DMA写入RAW帧，CPU读取前先使缓存失效 */
-				struct dma_buf_sync sync = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
-				ioctl(rawFd, DMA_BUF_IOCTL_SYNC, &sync);
-				raw = { rawMap + rp.offset,
-					static_cast<int>(rawStride_), rawWidth_, rawHeight_ };
-			}
-		}
-		/* 读取硬件ISP在AF窗口上计算的FocusFoM（若有） */
-		const auto fom = req->metadata().get(libcamera::controls::FocusFoM);
-		af_.onFrame(src.data, srcWidth_, srcHeight_, srcStride_, lumaStableFor >= 2,
-			    raw.data ? &raw : nullptr,
-			    fom ? static_cast<double>(*fom) : -1.0, lastGain_, src.view);
-		if (raw.data) {
-			struct dma_buf_sync sync = { DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
-			ioctl(rawFd, DMA_BUF_IOCTL_SYNC, &sync);
-		}
-	}
-
 	/* 提取libcamera（libipa Agc）每帧上报的实际曝光与模拟增益，用于结果回填、降噪与闪光判据。 */
 	int64_t exposureNs = 0;
 	int32_t sensitivity = 0;
@@ -2416,6 +2382,40 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		if (ccm) {
 			std::copy(ccm->begin(), ccm->end(), ccTransform.begin());
 			haveCcTransform = true;
+		}
+	}
+
+	/* 显示帧的时间戳来自CAMIF，RAW的时间戳是写完时刻。 */
+	if (src.data && facts_.hasAf) {
+		/* The RAW frame of the same request, for phase detection. */
+		const libcamera::FrameBuffer *rawFb =
+			rawForPhase_ && af_.wantsRaw(timestamp, exposureNs) ?
+				req->findBuffer(rawStream_) : nullptr;
+		const uint8_t *rawMap = nullptr;
+		int rawFd = -1;
+		RawFrame raw{};
+		if (rawFb && rawFb->metadata().status == libcamera::FrameMetadata::FrameSuccess &&
+		    !rawFb->planes().empty()) {
+			const auto &rp = rawFb->planes()[0];
+			rawFd = rp.fd.get();
+			rawMap = mapFrame(rawFd, rp.offset + rp.length);
+			if (rawMap && rp.length >= static_cast<size_t>(rawStride_) * rawHeight_) {
+				/* RDI经DMA写入RAW帧，CPU读取前先使缓存失效 */
+				struct dma_buf_sync sync = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
+				ioctl(rawFd, DMA_BUF_IOCTL_SYNC, &sync);
+				raw = { rawMap + rp.offset,
+					static_cast<int>(rawStride_), rawWidth_, rawHeight_ };
+			}
+		}
+		/* 读取硬件ISP在AF窗口上计算的FocusFoM（若有） */
+		const auto fom = req->metadata().get(libcamera::controls::FocusFoM);
+		af_.onFrame(src.data, srcWidth_, srcHeight_, srcStride_, lumaStableFor >= 2,
+			    raw.data ? &raw : nullptr,
+			    fom ? static_cast<double>(*fom) : -1.0, lastGain_, src.view,
+			    timestamp, exposureNs, afFov_ ? pend.afWindow : nullptr);
+		if (raw.data) {
+			struct dma_buf_sync sync = { DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
+			ioctl(rawFd, DMA_BUF_IOCTL_SYNC, &sync);
 		}
 	}
 

@@ -5,46 +5,21 @@
  * - 信号：VCM为独立V4L2子设备（dw9714），由HAL直接控制。清晰度分数取AF区域亮度梯度能量或
  *   libcamera从IFE统计输出的FocusFoM（见onFrame()）；全尺寸模式下结合后摄RAW PD像素计算相位错位。
  * - 曝光不变性：梯度能量除以亮度均值平方，避免AGC调整曝光与增益时误导搜索方向。
- * - 确定性扫描：按kCoarseStep粗扫搜索范围后在峰值附近按kFineStep细扫（避免局部爬山算法陷入
- *   错误一侧）。每个采样点的位置与分数均记录日志以便标定排障。
+ * - 时序：按NV12帧时间戳与曝光时长排除马达到位前曝光的帧，元数据缺失时回退到帧计数。
+ *   分步移动每帧不超过kMaxJump，收敛回位时等最佳位置的画面到达再向应用报告锁定。
+ * - 搜索：从DW9714缓存的码值开始。优先用可信相位估计方向与行程，按实测斜率校正。
+ *   无相位时从当前位置向两侧探测，平坦区走大步，到达端点或峰两侧均显著回落后细扫。
+ *   取最佳位置与两侧kFineStep邻点拟合抛物线顶点。调焦范围避开弹簧预压区和机械止位。
+ * - 区域：默认使用画面中央70%，梯度评分向中部加权。应用指定区域时按该窗口评分。
+ *   同一构图再次触发时，用当前曝光复核最近的峰值。换区域须有该区域自己的合焦证据。
  *
- * Search range and order: the sweep covers kLensLow..kLensHigh, not the whole
- * travel. Below about 100 the lens does not move at all (it rests on its stop:
- * identical frames at 0 and 100), and the ends are where it audibly hits the
- * stops. The sweep starts from the end nearer the lens and stops early once
- * the score has fallen well below the best sweep point (the sample where the
- * search started does not count: it says nothing about the side the sweep has
- * not reached), so a scene in focus near the lens costs a few points, not the
- * whole range. Moves longer than kMaxJump go in steps, one per frame, rather
- * than in one jump. A parabola through the best point and its neighbours
- * kFineStep away gives the final position; while a fine point wins, the sweep
- * goes on outward in kFineStep steps (within the range and kMaxMoves) until its
- * outer neighbour has been sampled.
- *
- * AF region: one region (ANDROID_CONTROL_AF_REGIONS, rear camera only). Its
- * sharpness replaces that of the central 70% of the frame; a new region starts
- * a new search.
- *
- * Phase detection: with the full-size RAW frame (full-size sensor mode only,
- * see PhaseDetect.h) a search first moves straight to where the PD disparity
- * points and measures again after each move; it ends when the disparity is
- * below kPdDone. The first move uses the layout's codesPerUnit (PhaseDetect.h)
- * lens codes per unit of disparity, later ones the slope between the last two
- * measurements (secant):
- * the codes per unit change along the travel (the lens moves less per code
- * below the focus of a 30-50 cm target) and with the scene. It falls back to
- * the contrast sweep, from where the lens is, when the disparity is not
- * trustworthy (featureless scene), the target is outside the sweep range, or
- * it does not settle within kPdMaxSteps moves. In the continuous modes a
- * disparity that moved more than kPdRescan away from the one measured where
- * the last search left the lens (pdRef_) also starts a new search, unless
- * phase is not trusted there: that search fell back for one of those three
- * reasons (running out of RAW frames, e.g. in a binned configuration, does not
- * count), its contrast peak ended more than two fine steps from the phase
- * result, or no reading brackets the final position.
+ * - 相位：优先按标定斜率移动，之后用最近两点估算局部斜率。相位不可信、越界或超过
+ *   kPdMaxSteps后从当前位置改用对比度搜索。连续模式按收敛位置插值的pdRef_判断离焦，
+ *   相位偏离对比度峰超过两细步、相位搜索失败或无法插值时停用相位重扫。
  */
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -76,12 +51,15 @@ public:
 	 *   ≤kFoMGainOff切回）且具备IFE统计时改用hwScore（FocusFoM）。亮处文字场景梯度能量对离焦更敏感，
 	 *   暗处高增益下FocusFoM抗噪更稳。两类分数量纲不同，连续kHwSourceFrames帧变更后才切换并重搜；
 	 *   可对焦判据为峰值至少达到最低采样点（不低于kHwFloor）的kHwMinRise倍。
+	 * - sensorNs为NV12首行读出时间，exposureNs为实际曝光时长。window是该请求排队时的
+	 *   AfWindows比例坐标，供FocusFoM与当前点按区域核对。
 	 * - view：pixels对应的全视场比例区域（x0, y0, x1, y1；nullptr表示全视场）。IFE变焦时将全视场
 	 *   AF区域换算至当前画面；相位（RAW）与FocusFoM始终基于全视场，不受影响。
 	 */
 	void onFrame(const uint8_t *pixels, int w, int h, int stride, bool sceneStable,
 		     const RawFrame *raw = nullptr, double hwScore = -1.0, double gain = 1.0,
-		     const float *view = nullptr);
+		     const float *view = nullptr, int64_t sensorNs = 0, int64_t exposureNs = 0,
+		     const float *window = nullptr);
 
 	/* AF region as fractions of the frame (x0, y0, x1, y1), or none: the
 	 * central 70%. A change starts a new search. */
@@ -95,13 +73,8 @@ public:
 
 	/* 结果元数据查询。 */
 	uint8_t afState() const;
-	/*
-	 * Whether the RAW frame that comes with the frame about to be passed to
-	 * onFrame() may be used for phase: while scanning or while a continuous
-	 * mode is unlocked. A superset of the frames onFrame() measures (not settle
-	 * or move frames); Session maps the RAW buffer only then.
-	 */
-	bool wantsRaw() const;
+	/* Session只在需要相位且帧可能已稳定时同步RAW缓冲区。 */
+	bool wantsRaw(int64_t sensorNs = 0, int64_t exposureNs = 0) const;
 	/* The PD layout when this stream configuration delivers RAW frames for
 	 * phase, else nullptr. */
 	void setPhaseLayout(const PdLayout *layout);
@@ -118,6 +91,8 @@ private:
 
 	bool shouldScan() const;          /* 当前模式下是否应运行搜索 */
 	void startScan();
+	void forgetFocus();
+	void beginProbing();
 	/* byPhase为true表示由相位错位收敛触发（隐含场景具备足够纹理）。 */
 	void finishScan(bool byPhase = false);
 	/* 判断最高分是否表明当前场景可对焦。 */
@@ -131,7 +106,19 @@ private:
 	/* viewW为当前画面占全视场宽度比例（IFE变焦时<1），差分步长按全视场等效宽度计算 */
 	static double gradientEnergy(const uint8_t *y, int w, int h, int stride,
 				     const float region[4], double viewW = 1.0);
-	void buildSweep();
+	int coarseProbe() const;
+	void waitForExposure(int marginMs);
+	bool exposureReady(int64_t sensorNs, int64_t exposureNs);
+	/* 每个探测位置只留分区统计。点按后可在新窗口内复核上一轮的对比度峰。 */
+	static constexpr int kCols = 20, kRows = 15;
+	static constexpr int kTileSide = 16;
+	struct Tile {
+		uint32_t luma = 0;
+		uint32_t gradient = 0;
+	};
+	using Grid = std::array<Tile, kCols * kRows>;
+	static Grid spatialStats(const uint8_t *y, int w, int h, int stride, double viewW);
+	bool localPeak(const Grid &now, const float roi[4]) const;
 
 	/*
 	 * 扫描范围与步长（马达码值）。后摄dw9714在0–128受弹簧预压影响镜头不移动，
@@ -142,9 +129,6 @@ private:
 	static constexpr int kCoarseStep = 100;
 	static constexpr int kFineStep = 25;
 	static constexpr int kMaxJump = 150;
-	/* Coarse sweep stops early after kDropPoints points below kDropRatio of the peak. */
-	static constexpr double kDropRatio = 0.75;
-	static constexpr int kDropPoints = 2;
 	static constexpr int kMaxMoves = 24;        /* 单次搜索最大移动次数上限 */
 	/*
 	 * Phase detection. On a textured target at 30-50 cm the ov13b10's disparity
@@ -152,8 +136,8 @@ private:
 	 * 650 below it, and saturates (keeping its sign) more than ~200 codes away;
 	 * a phase search measured 660-870 codes per unit around 225-511. The
 	 * s5k3l6's is linear from code 150 to 700. The first step uses the layout's
-	 * codesPerUnit, 300 for the ov13b10 (short of the target rather than past
-	 * it) and 255 for the s5k3l6; later steps use the measured slope when the
+	 * codesPerUnit, 300 for the ov13b10 (560 for a confident, near-linear tap)
+	 * and 255 for the s5k3l6; later steps use the measured slope when the
 	 * disparity changed by at least kPdSecantMinDelta; a slope outside
 	 * kPdMinCodesPerUnit..kPdMaxCodesPerUnit (saturated disparity, noise) is
 	 * ignored and the previous gain kept.
@@ -193,7 +177,7 @@ private:
 	static constexpr long kGradSamples = 100000;
 	/* 连续模式重扫条件：相对基准分数变化超过30%且不小于kHwFloor，持续kRescanFrames帧。 */
 	static constexpr double kRescanRel = 0.30;
-	static constexpr int kRescanFrames = 4;
+	static constexpr int kRescanFrames = 3;
 	/*
 	 * Requests after a START in a continuous mode within which a switch to AUTO
 	 * keeps that search (setMode()), and after a tap's region change within
@@ -203,7 +187,7 @@ private:
 	 */
 	static constexpr int kStartCarryRequests = 3;
 	static constexpr float kMinFocusDiopters = 10.0f;  /* 与Metadata.cpp声明一致 */
-	/* 流水线稳定帧数：写入马达后管线内仍有3–4帧旧位置曝光，需跳过kSettleFrames帧再采样。 */
+	/* 时间戳或曝光元数据缺失时按管线深度等待。 */
 	static constexpr int kSettleFrames = 4;
 
 	Lens *lens_ = nullptr;
@@ -214,12 +198,12 @@ private:
 
 	bool scanning_ = false;
 	bool converged_ = false;
-	/* 确定性探测点序列（粗扫最多9点后在峰值两侧细扫）与当前游标。 */
+	/* 峰值邻点的精调序列与当前游标。 */
 	std::vector<int> sweep_;
 	int sweepIdx_ = 0;
 	bool fineDone_ = false;
-	int drops_ = 0;                  /* sweep points in a row below kDropRatio of coarseBest_ */
-	double coarseBest_ = 0.0;        /* best score among this sweep's points */
+	int origin_ = 0;
+	int frameCount_ = 0;
 	bool regionScan_ = false;        /* this scan was started by the app's new AF region */
 	int regionAge_ = 99;             /* setMode() calls since that region change */
 	int startAge_ = 99;              /* setMode() calls since a START in a continuous mode */
@@ -273,7 +257,24 @@ private:
 	bool hold_ = false;
 	int holdPos_ = -1;
 	int stableSeen_ = 0;
-	int settle_ = 0;                 /* 距离可采信清晰度分数还需等待的帧数 */
+	int settle_ = 0;
+	int64_t readyNs_ = 0;
+	bool returning_ = false;         /* 镜头正在返回最佳点，等待该位置的首帧 */
+	bool rescanOnUnlock_ = false;
+	struct Confirmation {
+		int pos = -1;
+		double score = 0.0;
+		PhaseResult phase{};
+		std::array<int, 48> luma{};
+		std::array<float, 4> region{};
+		bool automatic = false;
+		int64_t timeNs = 0;
+	};
+	Confirmation confirmed_;
+	Grid confirmedGrid_{};
+	std::array<Confirmation, 2> recentTaps_{};
+	std::map<int, Grid> profiles_;
+	int sampledPeak_ = -1;
 	int moves_ = 0;
 	double bestScore_ = 0.0;
 	int bestPos_ = 0;

@@ -374,6 +374,7 @@ private:
 	};
 	struct Pending {
 		int32_t frameNumber = 0;
+		float afWindow[4] = {};
 		std::vector<PendingBuffer> buffers;
 		std::vector<uint8_t> settings;
 		/* 闪光灯与3A状态记录 */

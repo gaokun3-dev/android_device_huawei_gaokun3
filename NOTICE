@@ -52,7 +52,8 @@ own terms, as marked in their SPDX headers and local license/notice files.
       see denoise/service/third_party/pocketfft/LICENSE.md).
       face/ and biometrics/: **Apache-2.0** (face/ likewise loads Qualcomm's
       proprietary QNN runtime).
-      camera/ (AIDL camera HAL and tools): **Apache-2.0**;
+      camera/ and tests/camera/ (AIDL camera HAL, tools and host tests):
+      **Apache-2.0**;
       camera/ipa-data/qcom-ife/*.yaml: **CC0-1.0**.
       audio/tools/ and wifi/wpa_supplicant_8_lib/driver_cmd_nl80211.c:
       **Apache-2.0**.
