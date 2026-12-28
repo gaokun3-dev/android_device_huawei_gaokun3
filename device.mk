@@ -55,10 +55,12 @@ PRODUCT_PROPERTY_OVERRIDES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     sys.usb.controller=a600000.usb
 
-# USB Host特性：SystemServer仅在声明usb.host或usb.accessory时启动UsbService，缺少时
-# getSystemService(USB_SERVICE)返回null。不声明accessory（主线内核无f_accessory）。
+# USB Host与Accessory（AOA）特性：SystemServer仅在声明usb.host或usb.accessory时启动UsbService；
+# 用户态AOA（aoad）配合IUsbGadget V2 HAL（usb-gadget/）、init.gaokun3.usb.rc中的ffs.{ctrl,aoa}
+# 以及crdroid-patches:patches/frameworks-base/0014，零内核f_accessory补丁。
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml
+    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
+    frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml
 
 # MIDI特性：SystemServer与Settings USB页据此启用MidiService及MIDI选项；
 # gadget侧配合内核USB_CONFIGFS_F_MIDI与init.gaokun3.usb.rc中的functions/midi.gs5。
@@ -67,9 +69,15 @@ PRODUCT_COPY_FILES += \
 
 # USB端口HAL（usb/）：向UsbPortManager上报port0状态并切换数据角色，主机枚举期间持wakelock阻止休眠，
 # 并经linux-patches:flavors/android/patches/ec-usb/0015的android_usb类向UsbDeviceManager上报连接状态。
-# 权限见ueventd.gaokun3.rc与sepolicy/hal_usb_default.te。
+# USB Gadget HAL（usb-gadget/）：接管/config/usb_gadget/g1全部模式，配合Android 17用户态aoad支持AOA v2。
+# 权限见ueventd.gaokun3.rc、sepolicy/hal_usb_default.te与sepolicy/hal_usb_gadget_default.te。
 PRODUCT_PACKAGES += \
-    android.hardware.usb-service.gaokun3
+    android.hardware.usb-service.gaokun3 \
+    android.hardware.usb.gadget-service.gaokun3
+
+# 启用Android 17用户态AOA守护进程aoad（system/usb/aoa/daemon/aoad.rc据此启动）。
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.usb.userspace.aoa.enabled=true
 
 # 内存：zram交换空间
 # 开机完成后由mmd（system/memory/mmd）将zram0配置为默认大小的交换空间（物理内存的一半，为压缩前容量上限，
