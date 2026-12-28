@@ -19,6 +19,7 @@
 /vendor/bin/hw/vendor\.lineage\.health-service\.gaokun3     u:object_r:hal_lineage_health_default_exec:s0
 /vendor/bin/hw/vendor\.lineage\.livedisplay-service\.gaokun3     u:object_r:hal_lineage_livedisplay_sysfs_exec:s0
 /vendor/bin/hw/android\.hardware\.usb-service\.gaokun3       u:object_r:hal_usb_default_exec:s0
+/vendor/bin/hw/android\.hardware\.usb\.gadget-service\.gaokun3 u:object_r:hal_usb_gadget_default_exec:s0
 
 # 自研服务脚本与辅助二进制：由init根据标签自动转换至独立域（域定义见gaokun3_scripts.te与gaokun3_sscrecover.te）。
 # 调试脚本tu_debug_loader.sh不由init启动，无需打标签。

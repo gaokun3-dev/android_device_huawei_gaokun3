@@ -1,0 +1,33 @@
+// USB Gadget HAL（android.hardware.usb.gadget IUsbGadget V2）。
+// 接管/config/usb_gadget/g1的ADB、MTP、PTP、RNDIS、MIDI、AOA（ffs.aoa）与CTRL（ffs.ctrl）
+// 功能切换，供Android 17用户态aoad与UsbHandlerHal协同工作（零内核f_accessory补丁）。
+cc_binary {
+    name: "android.hardware.usb.gadget-service.gaokun3",
+    relative_install_path: "hw",
+    vendor: true,
+
+    srcs: [
+        "MonitorFfs.cpp",
+        "UsbGadget.cpp",
+    ],
+
+    init_rc: ["android.hardware.usb.gadget-service.gaokun3.rc"],
+    vintf_fragment_modules: ["android.hardware.usb.gadget-service.gaokun3.xml"],
+
+    stl: "c++_static",
+    shared_libs: [
+        "libbinder_ndk",
+        "liblog",
+    ],
+    static_libs: [
+        // 必须为V2：GadgetFunction::CTRL自V2起引入（FCM 202604矩阵允许1-2）。
+        "android.hardware.usb.gadget-V2-ndk",
+    ],
+    cflags: ["-Wall", "-Werror"],
+}
+
+vintf_fragment {
+    name: "android.hardware.usb.gadget-service.gaokun3.xml",
+    src: "android.hardware.usb.gadget-service.gaokun3.xml",
+    vendor: true,
+}

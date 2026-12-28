@@ -1,0 +1,9 @@
+# USB Gadget HAL（详见UsbGadget.cpp），以system用户运行。
+# 附加组说明：
+#   - system：访问init.gaokun3.usb.rc授权给system的/config/usb_gadget/g1与/dev/usb-ffs/{ctrl,aoa}
+#   - shell：监视/dev/usb-ffs/adb端点就绪
+#   - mtp：监视/dev/usb-ffs/{mtp,ptp}端点就绪
+service vendor.usb-gadget-gaokun3 /vendor/bin/hw/android.hardware.usb.gadget-service.gaokun3
+    class hal
+    user system
+    group system shell mtp
