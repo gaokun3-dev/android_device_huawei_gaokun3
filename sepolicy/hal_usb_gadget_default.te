@@ -1,6 +1,9 @@
 # USB Gadget HAL（usb-gadget/，详见UsbGadget.cpp）权限扩展。
 # configfs、functionfs、usbaccessory_device以及ro.usb.userspace.aoa.enabled的读取权限
-# 均已由AOSP核心策略（system/sepolicy/private/hal_usb_gadget.te）提供；此处仅补充UDC速率读取。
+# 均已由AOSP核心策略（system/sepolicy/private/hal_usb_gadget.te）提供。
+
+# MonitorFfs通过inotify监视各FunctionFS目录中的端点创建和删除事件。
+allow hal_usb_gadget_default functionfs:dir watch;
 
 # 经/sys/class/udc（sysfs_udc）读取a600000.usb/current_speed以实现getUsbSpeed()。
 r_dir_file(hal_usb_gadget_default, sysfs_udc)

@@ -54,14 +54,13 @@ on post-fs-data
     # MIDI使用主线内核f_midi（USB_CONFIGFS_F_MIDI），由IUsbGadget HAL链接为f1。
     mkdir /config/usb_gadget/g1/functions/midi.gs5
     # 用户态AOA（Android 17 aoad，零内核f_accessory补丁）：
-    # aoad在late_start/property triggers阶段启动，早于此处已挂载的ctrl/aoa；
-    # uid/gid 1000（system）同时满足aoad与IUsbGadget HAL访问需求。
+    # aoad（UID 1103）须能打开ep0并写入描述符，HAL通过system组（GID 1000）监视ep1、ep2。
     mkdir /config/usb_gadget/g1/functions/ffs.ctrl
     mkdir /config/usb_gadget/g1/functions/ffs.aoa
     mkdir /dev/usb-ffs/ctrl 0770 system system
     mkdir /dev/usb-ffs/aoa 0770 system system
-    mount functionfs ctrl /dev/usb-ffs/ctrl rmode=0770,fmode=0660,uid=1000,gid=1000,no_disconnect=1
-    mount functionfs aoa /dev/usb-ffs/aoa rmode=0770,fmode=0660,uid=1000,gid=1000,no_disconnect=1
+    mount functionfs ctrl /dev/usb-ffs/ctrl rmode=0770,fmode=0660,uid=1103,gid=1000,no_disconnect=1
+    mount functionfs aoa /dev/usb-ffs/aoa rmode=0770,fmode=0660,uid=1103,gid=1000,no_disconnect=1
     # 设为2将USB gadget管理移交IUsbGadget HAL（usb-gadget/），避免与init.usb.configfs.rc
     # 中匹配sys.usb.configfs=1的触发器竞争；同时避免init.usb.rc落入legacy（=0）路径。
     setprop sys.usb.configfs 2
