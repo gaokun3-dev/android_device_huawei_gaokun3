@@ -193,9 +193,8 @@ UsbGadget::UsbGadget() : mMonitorFfs(kUdcName, kUdcPath) {}
 
 bool UsbGadget::tearDownGadget() {
     mMonitorFfs.reset();
-    // Empty string unbinds on mainline configfs (and also works with ec-usb/0012).
-    // Ignore errors here when the gadget is already unbound or the UDC is absent.
-    if (!writeAttr(kUdcPath, "", false)) {
+    // configfs仅将非空写入交给驱动，内核补丁ec-usb/0016将none解释为解绑。
+    if (!writeAttr(kUdcPath, "none", false)) {
         LOGI("gadget unbind skipped or already unbound (UDC=%s)", readAttr(kUdcPath).c_str());
     }
     writeAttr(kDevClassPath, "0", false);
@@ -399,7 +398,7 @@ ScopedAStatus UsbGadget::reset(
         int64_t in_transactionId) {
     std::lock_guard<std::mutex> lock(mLock);
     LOGI("resetting USB gadget");
-    writeAttr(kUdcPath, "", false);
+    writeAttr(kUdcPath, "none", false);
     usleep(kDisconnectWaitUs);
     bool ok = true;
     if (mCurrentUsbFunctions != GadgetFunction::NONE && mCurrentUsbFunctionsApplied.load()) {
